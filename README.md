@@ -38,7 +38,7 @@ Measurements are estimates from a single camera per angle. Rotation in particula
 bash <(curl -fsSL https://raw.githubusercontent.com/riko873-blip/Golf-Swing-App/main/server/install-homepi.sh)
 ```
 
-It installs a `golf-swing-coach` systemd service bound to localhost, publishes it on your tailnet with `tailscale serve` (HTTPS), and prints the address and access code. Open that address on each device, then in **Settings → Sync with home server** enter the access code. Re-run the script to update. Data lives in `/mnt/storage/golf-swings` when that drive exists, otherwise `~/golf-swings`. If something else is already served on the tailnet HTTPS address, the app is published on its own port (https://<pi>:8787) instead of replacing it.
+It installs a `golf-swing-coach` systemd service bound to localhost, publishes it on your tailnet with `tailscale serve` (HTTPS), and prints the address and access code. Open that address on each device, then in **Settings → Sync with home server** enter the access code. Re-run the script to update. Data lives in `/mnt/storage/golf-swings` when that drive exists, otherwise `~/golf-swings`. The app is always published on its own HTTPS port (https://<pi>:8787); the script never touches the main tailnet address or other `tailscale serve` entries, and re-running it only updates the app.
 
 ## Running locally
 

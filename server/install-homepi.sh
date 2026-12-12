@@ -62,18 +62,18 @@ systemctl is-active --quiet golf-swing-coach && echo "Server is running on port 
 
 URL=""
 if command -v tailscale >/dev/null; then
-  # Use the main https address unless something else is already served there,
-  # in which case publish on its own https port so nothing is replaced.
-  HTTPS_PORT=443
-  if sudo tailscale serve status 2>/dev/null | grep -q "^https://" && ! sudo tailscale serve status 2>/dev/null | grep -q "127.0.0.1:$PORT"; then
-    HTTPS_PORT=$PORT
-  fi
-  sudo tailscale serve --bg --https="$HTTPS_PORT" "http://127.0.0.1:$PORT" >/dev/null 2>&1 \
-    || echo "Note: 'tailscale serve' failed. Turn on MagicDNS and HTTPS certificates in the Tailscale admin console (DNS page), then re-run this script."
+  # Always publish on its own https port (same number as the local port) so the
+  # main https address and any other serve entries are never touched. Skip if
+  # it is already set up, so re-running only updates the app.
+  HTTPS_PORT=$PORT
   NAME=$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)
-  if [ -n "$NAME" ]; then
-    if [ "$HTTPS_PORT" = 443 ]; then URL="https://$NAME"; else URL="https://$NAME:$HTTPS_PORT"; fi
+  if sudo tailscale serve status 2>/dev/null | grep -q "ts.net:$HTTPS_PORT"; then
+    echo "Tailscale already serves the app on port $HTTPS_PORT."
+  else
+    sudo tailscale serve --bg --https="$HTTPS_PORT" "http://127.0.0.1:$PORT" >/dev/null 2>&1 \
+      || echo "Note: 'tailscale serve' failed. Turn on MagicDNS and HTTPS certificates in the Tailscale admin console (DNS page), then re-run this script."
   fi
+  [ -n "$NAME" ] && URL="https://$NAME:$HTTPS_PORT"
 else
   echo "Tailscale is not installed. Install it with:  curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up"
   echo "then re-run this script."
