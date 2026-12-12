@@ -7,9 +7,10 @@ set -euo pipefail
 
 REPO_URL="https://github.com/riko873-blip/Golf-Swing-App.git"
 APP_DIR="$HOME/Golf-Swing-App"
-DATA_DIR="$HOME/golf-swings"
+# Keep swings on the RAID if there is one, otherwise in the home folder.
+if [ -d /mnt/storage ]; then DATA_DIR="${GSC_DATA_DIR:-/mnt/storage/golf-swings}"; else DATA_DIR="${GSC_DATA_DIR:-$HOME/golf-swings}"; fi
 ENV_FILE="$HOME/.config/golf-swing-coach.env"
-PORT=8787
+PORT="${GSC_PORT:-8787}"
 
 command -v python3 >/dev/null || { echo "python3 is required (sudo apt install python3)"; exit 1; }
 command -v git >/dev/null || sudo apt-get install -y git
@@ -19,7 +20,13 @@ if [ -d "$APP_DIR/.git" ]; then
 else
   echo "Downloading app to $APP_DIR"; git clone --depth 1 "$REPO_URL" "$APP_DIR"
 fi
-mkdir -p "$DATA_DIR" "$(dirname "$ENV_FILE")"
+mkdir -p "$(dirname "$ENV_FILE")"
+if ! mkdir -p "$DATA_DIR" 2>/dev/null; then sudo mkdir -p "$DATA_DIR" && sudo chown "$USER": "$DATA_DIR"; fi
+[ -f "$ENV_FILE" ] && PORT=$(grep '^GSC_PORT=' "$ENV_FILE" | cut -d= -f2)
+# make sure nothing else (Docker containers etc.) already uses the port
+if ! systemctl is-active --quiet golf-swing-coach && ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$PORT\$"; then
+  echo "Port $PORT is already in use. Re-run with another port, e.g.:  GSC_PORT=8797 bash install-homepi.sh"; exit 1
+fi
 
 if [ ! -f "$ENV_FILE" ]; then
   TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(12))')
@@ -55,9 +62,18 @@ systemctl is-active --quiet golf-swing-coach && echo "Server is running on port 
 
 URL=""
 if command -v tailscale >/dev/null; then
-  sudo tailscale serve --bg "$PORT" >/dev/null 2>&1 || echo "Note: 'tailscale serve' failed. Turn on HTTPS certificates in the Tailscale admin console (DNS page), then re-run this script."
+  # Use the main https address unless something else is already served there,
+  # in which case publish on its own https port so nothing is replaced.
+  HTTPS_PORT=443
+  if sudo tailscale serve status 2>/dev/null | grep -q "^https://" && ! sudo tailscale serve status 2>/dev/null | grep -q "127.0.0.1:$PORT"; then
+    HTTPS_PORT=$PORT
+  fi
+  sudo tailscale serve --bg --https="$HTTPS_PORT" "http://127.0.0.1:$PORT" >/dev/null 2>&1 \
+    || echo "Note: 'tailscale serve' failed. Turn on MagicDNS and HTTPS certificates in the Tailscale admin console (DNS page), then re-run this script."
   NAME=$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)
-  [ -n "$NAME" ] && URL="https://$NAME"
+  if [ -n "$NAME" ]; then
+    if [ "$HTTPS_PORT" = 443 ]; then URL="https://$NAME"; else URL="https://$NAME:$HTTPS_PORT"; fi
+  fi
 else
   echo "Tailscale is not installed. Install it with:  curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up"
   echo "then re-run this script."
