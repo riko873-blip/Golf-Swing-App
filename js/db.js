@@ -32,18 +32,39 @@ async function tx(store, mode, fn) {
   });
 }
 
+// set by sync.js
+export const hooks = {};
+
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 export const db = {
   listSwings: async () => (await tx('swings', 'readonly', (s) => s.getAll())).sort((a, b) => b.createdAt - a.createdAt),
   getSwing: (id) => tx('swings', 'readonly', (s) => s.get(id)),
-  putSwing: (sw) => tx('swings', 'readwrite', (s) => s.put(sw)),
-  deleteSwing: async (id) => {
+  // putSwing marks a local edit (to be synced); putSwingRaw stores as-is (used by sync)
+  putSwing: async (sw) => {
+    sw.updatedAt = Date.now();
+    await tx('swings', 'readwrite', (s) => s.put(sw));
+    hooks.onChange?.(sw);
+  },
+  putSwingRaw: (sw) => tx('swings', 'readwrite', (s) => s.put(sw)),
+  deleteSwing: async (id, { remote = true } = {}) => {
     const sw = await db.getSwing(id);
     if (sw) for (const k of blobKeys(sw)) await db.deleteBlob(k);
-    return tx('swings', 'readwrite', (s) => s.delete(id));
+    await tx('swings', 'readwrite', (s) => s.delete(id));
+    if (sw && remote) hooks.onDelete?.(sw);
   },
-  getBlob: (k) => tx('blobs', 'readonly', (s) => s.get(k)),
+  getLocalBlob: (k) => tx('blobs', 'readonly', (s) => s.get(k)),
+  // Falls back to the cloud copy (if sync is on) and caches it on this device.
+  getBlob: async (k) => {
+    if (!k) return undefined;
+    const b = await db.getLocalBlob(k);
+    if (b || !hooks.fetchRemote) return b;
+    try {
+      const r = await hooks.fetchRemote(k);
+      if (r) await db.putBlob(k, r);
+      return r;
+    } catch (e) { console.warn('remote fetch failed', k, e); return undefined; }
+  },
   putBlob: (k, b) => tx('blobs', 'readwrite', (s) => s.put(b, k)),
   deleteBlob: (k) => tx('blobs', 'readwrite', (s) => s.delete(k)),
   getSetting: (k) => tx('settings', 'readonly', (s) => s.get(k)),
@@ -56,6 +77,7 @@ export function blobKeys(sw) {
     if (a.videoKey) keys.push(a.videoKey);
     if (a.keyFramesKey) keys.push(a.keyFramesKey);
     if (a.thumbKey) keys.push(a.thumbKey);
+    if (a.seriesKey) keys.push(a.seriesKey);
     for (const f of a.findings || []) if (f.imageKey) keys.push(f.imageKey);
   }
   return keys;

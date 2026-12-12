@@ -1,6 +1,6 @@
 // Offline cache: app shell + pose model. Bump VERSION on every release.
-const VERSION = 'v1';
-const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/analysis.js', 'js/render.js', 'js/pose.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
+const VERSION = 'v3';
+const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/analysis.js', 'js/render.js', 'js/pose.js', 'js/sync.js', 'js/outcomes.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 const HEAVY = ['vendor/mediapipe/vision_bundle.mjs', 'vendor/mediapipe/wasm/vision_wasm_internal.js', 'vendor/mediapipe/wasm/vision_wasm_internal.wasm', 'models/pose_landmarker_full.task'];
 
 self.addEventListener('install', (e) => {
@@ -11,7 +11,7 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.includes('/api/')) return;
   const heavy = HEAVY.some((p) => url.pathname.endsWith(p)) || url.pathname.includes('/vendor/') || url.pathname.includes('/models/');
   if (heavy) {
     // large, versioned files: cache first

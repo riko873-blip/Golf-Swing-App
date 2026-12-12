@@ -1,5 +1,7 @@
 import { db, uid, exportLibrary, importLibrary } from './db.js';
-import { analyzeSwing, summarize, VIEWS } from './analysis.js';
+import { analyzeSwing, summarize, VIEWS, STYLES } from './analysis.js';
+import * as sync from './sync.js';
+import { OUTCOMES, explainOutcome, patterns } from './outcomes.js';
 import { COLORS, renderFinding, renderKeyFrames, toBlob } from './render.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -11,7 +13,7 @@ const urls = new Set();
 const objURL = (b) => { const u = URL.createObjectURL(b); urls.add(u); return u; };
 const fmtDate = (t) => new Date(t).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 
-let settings = { handed: 'right', keepVideos: true };
+let settings = { handed: 'right', keepVideos: true, style: 'lift-shift' };
 let pose = null; // lazily imported so the library opens instantly
 const getPose = () => (pose ||= import('./pose.js'));
 
@@ -51,7 +53,7 @@ function topbar(title, { back, right = '' } = {}) {
 // ---------- library
 async function viewLibrary() {
   const swings = await db.listSwings();
-  app.innerHTML = `${topbar('My Swings', { right: '<a class="icon-btn" href="#/settings" aria-label="Settings">⚙︎</a>' })}
+  app.innerHTML = `${topbar('My Swings', { right: `${syncBadge()}<a class="icon-btn" href="#/settings" aria-label="Settings">⚙︎</a>` })}
   <main>
     <a class="btn primary block" href="#/new">＋ New swing</a>
     ${swings.length ? '' : `<div class="card empty">
@@ -59,23 +61,61 @@ async function viewLibrary() {
       <p>Record or upload a video of your swing. Add more than one angle of the same swing (face-on and down-the-line work best) for a fuller picture.</p>
       ${filmingTips()}
     </div>`}
+    ${patternsCard(swings)}
     <ul class="swing-list">${swings.map((s) => `
       <li><a class="swing-item" href="#/swing/${s.id}">
         <div class="thumb" data-key="${esc(s.angles?.[0]?.thumbKey || '')}"></div>
         <div class="meta">
           <div class="title">${esc(s.title)}</div>
           <div class="sub">${fmtDate(s.createdAt)}${s.club ? ` · ${esc(s.club)}` : ''} · ${s.angles?.length || 0} angle${s.angles?.length === 1 ? '' : 's'}</div>
-          <div class="headline">${esc(s.summary?.headline || 'Not analyzed')}</div>
+          <div class="headline">${s.outcome ? `<span class="chip ${OUTCOMES[s.outcome]?.good ? 'good' : 'bad'}">${esc(OUTCOMES[s.outcome]?.label || s.outcome)}</span> ` : ''}${esc(s.summary?.headline || 'Not analyzed')}</div>
         </div>
         ${Number.isFinite(s.summary?.score) ? `<div class="score" style="--c:${scoreColor(s.summary.score)}">${s.summary.score}</div>` : ''}
       </a></li>`).join('')}
     </ul>
   </main>`;
+  wireSyncBtn();
   for (const el of app.querySelectorAll('.thumb[data-key]')) {
     const k = el.dataset.key; if (!k) continue;
     const b = await db.getBlob(k); if (b) el.style.backgroundImage = `url(${objURL(b)})`;
   }
 }
+
+function patternsCard(swings) {
+  const p = patterns(swings);
+  const tagged = p.good + p.bad;
+  if (!swings.length) return '';
+  if (!p.items.length) {
+    return tagged < 3 ? `<p class="muted small hint">💡 Tag each swing's shot result (good shot, slice, shank…) and after a few swings the app will show which faults go with your misses.</p>` : '';
+  }
+  return `<section class="card patterns"><h2>Your patterns</h2>
+    <p class="muted small">From ${p.bad} bad and ${p.good} good tagged shots.</p>
+    <ul>${p.items.map((i) => `<li><b>${esc(i.title)}</b> was flagged in ${i.bad.k} of ${i.bad.n} misses (${Object.entries(i.byOutcome).map(([k, n]) => `${n} ${esc(OUTCOMES[k]?.label.toLowerCase() || k)}`).join(', ')})${i.good ? ` but only ${i.good.k} of ${i.good.n} good shots` : ''}.</li>`).join('')}</ul>
+    <p class="small">Start with the first one: it is the fault most tied to your bad shots.</p></section>`;
+}
+
+function syncBadge() {
+  const st = sync.state;
+  if (!st.enabled) return '';
+  const icon = { syncing: '⟳', ok: '✓', error: '⚠︎' }[st.status] || '⟳';
+  return `<button class="sync-badge ${esc(st.status)}" id="syncBtn" title="${esc(st.message)}">${icon} <span>${esc(st.status === 'ok' ? 'Synced' : st.status === 'syncing' ? 'Syncing' : st.status === 'error' ? 'Offline' : '')}</span></button>`;
+}
+sync.onState(() => {
+  const el = document.getElementById('syncBtn');
+  if (el) el.outerHTML = syncBadge();
+  wireSyncBtn();
+  const s = document.getElementById('syncStatus');
+  if (s) s.textContent = sync.state.message;
+});
+function wireSyncBtn() {
+  const el = document.getElementById('syncBtn');
+  if (el) el.onclick = () => { if (sync.state.status === 'error') alertMsg(sync.state.message); sync.sync().catch(() => {}); };
+}
+const alertMsg = (m) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = m; document.body.appendChild(d); setTimeout(() => d.remove(), 4000); };
+window.addEventListener('swings-synced', () => {
+  const h = location.hash || '#/';
+  if (h === '#/' || h === '#' || h.startsWith('#/swing/')) route();
+});
 
 const scoreColor = (s) => (s >= 75 ? COLORS.good : s >= 50 ? COLORS.watch : COLORS.fix);
 
@@ -103,6 +143,7 @@ async function viewNew(existingId) {
         <label>Club <select name="club">${CLUBS.map((c) => `<option>${c}</option>`).join('')}</select></label>
         <label>Hand <select name="handed"><option value="right" ${settings.handed === 'right' ? 'selected' : ''}>Right-handed</option><option value="left" ${settings.handed === 'left' ? 'selected' : ''}>Left-handed</option></select></label>
       </div>
+      <label>Shot result <select name="outcome">${outcomeOptions('')}</select></label>
       <label>Notes <textarea name="notes" rows="2" placeholder="Ball flight, how it felt, what you're working on"></textarea></label>`}
       <h3>Videos of this swing</h3>
       <p class="muted small">One video per camera angle. Each clip should show the swing from address to at least the top of the backswing.</p>
@@ -119,22 +160,22 @@ async function viewNew(existingId) {
     const row = document.createElement('div');
     row.className = 'angle-row';
     row.innerHTML = `
-      <div class="preview"><span>No video</span></div>
-      <div class="ctl">
+      <div class="row-head">
         <div class="file-btns">
           <label class="btn small">Choose video<input type="file" accept="video/*" hidden></label>
           <label class="btn small">Record<input type="file" accept="video/*" capture="environment" hidden></label>
         </div>
         <select class="view">${Object.entries(VIEWS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
         <button type="button" class="link remove">Remove</button>
-      </div>`;
-    const r = { id, el: row, file: null };
+      </div>
+      <div class="trim"><p class="muted small">No video chosen yet.</p></div>`;
+    const r = { id, el: row, file: null, start: 0, end: null };
     rows.push(r);
     for (const inp of row.querySelectorAll('input[type=file]')) {
       inp.addEventListener('change', () => {
         const f = inp.files[0]; if (!f) return;
         r.file = f;
-        row.querySelector('.preview').innerHTML = `<video src="${objURL(f)}#t=0.1" muted playsinline preload="metadata"></video><span>${esc(f.name)}</span>`;
+        setupTrim(row.querySelector('.trim'), f, r);
         $('#go').disabled = !rows.some((x) => x.file);
       });
     }
@@ -155,7 +196,7 @@ async function viewNew(existingId) {
     ev.target.querySelectorAll('input,select,textarea,button').forEach((e) => { e.disabled = true; });
     const swing = existing || {
       id: uid(), createdAt: Date.now(), title: fd.get('title') || 'Swing', club: fd.get('club'),
-      handed: fd.get('handed') || settings.handed, notes: fd.get('notes') || '', angles: [],
+      handed: fd.get('handed') || settings.handed, style: settings.style, outcome: fd.get('outcome') || '', notes: fd.get('notes') || '', angles: [],
     };
     const prog = $('#progress');
     prog.innerHTML = `<div class="card"><h3>Analyzing…</h3><p class="muted small">This runs on your phone; keep this screen open. Roughly 10–40 seconds per video.</p><div id="bars"></div></div>`;
@@ -168,7 +209,7 @@ async function viewNew(existingId) {
       bar.innerHTML = `<div class="bar-label">Angle ${i + 1}: <span>loading pose model…</span></div><div class="bar-track"><div class="bar-fill"></div></div>`;
       bars.appendChild(bar);
       const set = (txt, p) => { bar.querySelector('span').textContent = txt; if (p != null) bar.querySelector('.bar-fill').style.width = `${Math.round(p * 100)}%`; };
-      const angle = { id: uid(), viewChoice: r.el.querySelector('.view').value, fileName: r.file.name };
+      const angle = { id: uid(), viewChoice: r.el.querySelector('.view').value, fileName: r.file.name, trim: { start: r.start, end: r.end } };
       try {
         await processAngle(swing, angle, r.file, set);
         swing.angles.push(angle);
@@ -184,6 +225,41 @@ async function viewNew(existingId) {
     await db.putSwing(swing);
     location.hash = `#/swing/${swing.id}`;
   });
+}
+
+function outcomeOptions(sel) {
+  return Object.entries(OUTCOMES).map(([k, o]) => `<option value="${k}" ${k === (sel || '') ? 'selected' : ''}>${o.label}</option>`).join('');
+}
+
+// Preview a chosen video and pick the part to analyze.
+function setupTrim(box, file, r) {
+  box.innerHTML = `
+    <video class="trim-video" src="${objURL(file)}" playsinline muted controls preload="auto"></video>
+    <div class="trim-sliders">
+      <label>Start <input type="range" class="t-start" min="0" step="0.01" value="0"></label>
+      <label>End <input type="range" class="t-end" min="0" step="0.01" value="0"></label>
+    </div>
+    <div class="row2"><button type="button" class="btn small set-start">Start here</button><button type="button" class="btn small set-end">End here</button></div>
+    <p class="small trim-info muted"></p>`;
+  const v = box.querySelector('video'), s = box.querySelector('.t-start'), e = box.querySelector('.t-end');
+  const info = () => {
+    const len = r.end - r.start;
+    box.querySelector('.trim-info').innerHTML = `Analyzing <b>${r.start.toFixed(2)}s – ${r.end.toFixed(2)}s</b> (${len.toFixed(1)}s of ${v.duration.toFixed(1)}s). ${len > 8 ? 'Tip: trim to just address → finish for sharper results.' : ''}`;
+  };
+  v.addEventListener('loadedmetadata', () => {
+    const d = v.duration || 0;
+    s.max = e.max = d; e.value = d; r.start = 0; r.end = d;
+    info();
+  }, { once: true });
+  const setStart = (t) => { r.start = Math.max(0, Math.min(t, r.end - 0.3)); s.value = r.start; info(); };
+  const setEnd = (t) => { r.end = Math.min(v.duration, Math.max(t, r.start + 0.3)); e.value = r.end; info(); };
+  s.addEventListener('input', () => { setStart(+s.value); v.currentTime = r.start; });
+  e.addEventListener('input', () => { setEnd(+e.value); v.currentTime = r.end; });
+  box.querySelector('.set-start').addEventListener('click', () => setStart(v.currentTime));
+  box.querySelector('.set-end').addEventListener('click', () => setEnd(v.currentTime));
+  // loop playback inside the trimmed range
+  v.addEventListener('timeupdate', () => { if (!v.paused && (v.currentTime > r.end || v.currentTime < r.start - 0.05)) v.currentTime = r.start; });
+  v.addEventListener('play', () => { if (v.currentTime >= r.end - 0.05 || v.currentTime < r.start) v.currentTime = r.start; });
 }
 
 async function captureKeyImages(video, frames, phases) {
@@ -212,17 +288,19 @@ async function processAngle(swing, angle, file, set, customPhases) {
     frames = JSON.parse(await (await db.getBlob(angle.seriesKey)).text());
   } else {
     set('tracking your body…', 0);
-    frames = await P.trackVideo(video, { onProgress: (p) => set('tracking your body…', p * 0.9) });
+    frames = await P.trackVideo(video, { start: angle.trim?.start || 0, end: angle.trim?.end ?? undefined, onProgress: (p) => set('tracking your body…', p * 0.9) });
   }
   set('measuring…', 0.92);
-  const res = analyzeSwing(frames, { width: w, height: h, handed: swing.handed, view: angle.viewChoice, phases: customPhases });
+  const res = analyzeSwing(frames, { width: w, height: h, handed: swing.handed, style: swing.style || 'lift-shift', view: angle.viewChoice, phases: customPhases });
   Object.assign(angle, { width: w, height: h, duration: video.duration });
   angle.warning = video.duration > 12 ? 'This clip is long, so frames were sampled sparsely. For sharper key frames, trim the video to just the swing.' : null;
   if (res.error) { angle.error = res.error; angle.findings = []; return; }
   delete angle.error;
   set('drawing photo evidence…', 0.95);
   const { imgs, fr } = await captureKeyImages(video, frames, res.phases);
-  const p = `${swing.id}:${angle.id}`;
+  const old = [angle.keyFramesKey, angle.thumbKey, ...(angle.findings || []).map((f) => f.imageKey)].filter(Boolean);
+  // new keys on every render so synced copies are replaced, not mixed up
+  const p = `${swing.id}:${angle.id}:${Date.now().toString(36)}`;
   for (const f of res.findings) {
     const c = renderFinding(f, imgs, fr, w, h);
     f.imageKey = `${p}:f:${f.id}`;
@@ -236,6 +314,7 @@ async function processAngle(swing, angle, file, set, customPhases) {
     t.getContext('2d').drawImage(imgs.top, 0, 0, t.width, t.height);
     angle.thumbKey = `${p}:thumb`; await db.putBlob(angle.thumbKey, await toBlob(t, 0.7));
   }
+  for (const k of old) await db.deleteBlob(k);
   if (!customPhases) {
     angle.seriesKey = `${p}:series`;
     await db.putBlob(angle.seriesKey, new Blob([JSON.stringify(frames)], { type: 'application/json' }));
@@ -257,8 +336,10 @@ async function viewSwing(id) {
   const good = sw.angles.filter((a) => !a.error);
   app.innerHTML = `${topbar(sw.title, { back: '#/', right: `<button class="icon-btn" id="del" aria-label="Delete">🗑</button>` })}
   <main>
-    <p class="muted">${fmtDate(sw.createdAt)}${sw.club ? ` · ${esc(sw.club)}` : ''} · ${sw.handed === 'left' ? 'Left' : 'Right'}-handed</p>
+    <p class="muted">${fmtDate(sw.createdAt)}${sw.club ? ` · ${esc(sw.club)}` : ''} · ${sw.handed === 'left' ? 'Left' : 'Right'}-handed · coached for ${esc(STYLES[sw.style || 'lift-shift'])}</p>
     ${sw.notes ? `<p class="notes">${esc(sw.notes)}</p>` : ''}
+    <label class="outcome-pick">Shot result <select id="outcome">${outcomeOptions(sw.outcome)}</select></label>
+    ${outcomeCard(sw)}
     <section class="card summary">
       <div class="sum-head">
         ${Number.isFinite(s.score) ? `<div class="score big" style="--c:${scoreColor(s.score)}">${s.score}</div>` : ''}
@@ -281,11 +362,27 @@ async function viewSwing(id) {
   for (const el of app.querySelectorAll('[data-jump]')) el.addEventListener('click', (e) => {
     e.preventDefault(); document.getElementById(`a-${el.dataset.jump.replace(':', '-')}`)?.scrollIntoView({ behavior: 'smooth' });
   });
-  $('#del').addEventListener('click', async () => {
+  $('#outcome')?.addEventListener('change', async (e) => { sw.outcome = e.target.value; await db.putSwing(sw); route(); });
+  $('#del')?.addEventListener('click', async () => {
     if (!confirm(`Delete "${sw.title}" and all its videos and images?`)) return;
     await db.deleteSwing(sw.id); location.hash = '#/';
   });
   for (const a of sw.angles) wireAngle(sw, a);
+}
+
+function outcomeCard(sw) {
+  const findings = sw.angles.filter((a) => !a.error).flatMap((a) => (a.findings || []).map((f) => ({ ...f, angleId: a.id })));
+  const ex = explainOutcome(sw.outcome, findings);
+  if (!ex) return OUTCOMES[sw.outcome]?.good ? '<section class="card outcome good"><h2>👍 Good shot</h2><p class="small muted">Tagging good shots lets the app compare them with your misses over time.</p></section>' : '';
+  return `<section class="card outcome">
+    <h2>Why this ${esc(ex.label.toLowerCase())}?</h2>
+    <p class="muted small">${esc(ex.label)}: ${esc(ex.what)}.</p>
+    ${ex.causes.length ? `<p>Backswing faults in this swing that commonly cause it:</p><ol>${ex.causes.map((c) => `
+      <li><a href="#" data-jump="${c.finding.angleId}:${c.finding.id}"><b>${esc(c.finding.title)}</b></a> <span class="pill ${c.finding.status}">${STATUS_LABEL[c.finding.status]}</span><br>
+      <span class="small">${esc(c.why)}</span>${c.finding.drill ? `<div class="drill small"><b>Fix:</b> ${esc(c.finding.drill)}</div>` : ''}</li>`).join('')}</ol>`
+    : '<p>Nothing in this backswing stands out as the cause, so the miss most likely came from the downswing, setup or grip.</p>'}
+    <div class="drill"><b>Downswing / setup check:</b> ${esc(ex.fix)}</div>
+  </section>`;
 }
 
 function angleSection(sw, a) {
@@ -307,6 +404,7 @@ function angleSection(sw, a) {
     <details class="card adjust" data-angle="${a.id}">
       <summary>Adjust key frames or camera angle</summary>
       <div class="adjust-body">
+        <label>Coaching style <select class="style">${Object.entries(STYLES).map(([k, v]) => `<option value="${k}" ${k === (sw.style || 'lift-shift') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         <label>Camera angle <select class="view">${Object.entries(VIEWS).map(([k, v]) => `<option value="${k}" ${k === (a.viewChoice === 'auto' ? 'auto' : a.view) ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         ${a.videoKey ? `<video class="adj-video" playsinline muted controls preload="metadata"></video>
         <div class="row2"><button class="btn small" data-set="address">Set address here</button><button class="btn small" data-set="top">Set top here</button></div>
@@ -346,6 +444,7 @@ function wireAngle(sw, a) {
     const btn = box.querySelector('.reanalyze'); btn.disabled = true;
     try {
       a.viewChoice = box.querySelector('select.view').value;
+      sw.style = box.querySelector('select.style').value;
       const series = JSON.parse(await (await db.getBlob(a.seriesKey)).text());
       const nearest = (t) => series.reduce((best, f, i) => (f.lm && Math.abs(f.t - t) < Math.abs(series[best].t - t) ? i : best), a.phases.address);
       const ad = nearest(times.address), tp = nearest(times.top);
@@ -354,11 +453,10 @@ function wireAngle(sw, a) {
       const file = a.videoKey ? await db.getBlob(a.videoKey) : null;
       if (!file) {
         // no video: recompute numbers only; keep existing images
-        const res = analyzeSwing(series, { width: a.width, height: a.height, handed: sw.handed, view: a.viewChoice, phases: a.phases });
+        const res = analyzeSwing(series, { width: a.width, height: a.height, handed: sw.handed, style: sw.style || 'lift-shift', view: a.viewChoice, phases: a.phases });
         const imgs = Object.fromEntries((a.findings || []).map((f) => [f.id, f.imageKey]));
         Object.assign(a, { view: res.view, metrics: res.metrics, findings: res.findings.map((f) => ({ ...f, imageKey: imgs[f.id] })) });
       } else {
-        for (const f of a.findings || []) if (f.imageKey) await db.deleteBlob(f.imageKey);
         await processAngle(sw, a, file, (t) => { status.textContent = t; }, phases);
       }
       sw.summary = summarize(sw.angles.filter((x) => !x.error));
@@ -376,7 +474,20 @@ async function viewSettings() {
   <main>
     <section class="card">
       <label>I swing <select id="handed"><option value="right">Right-handed</option><option value="left">Left-handed</option></select></label>
+      <label>Coaching style <select id="style">${Object.entries(STYLES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+      <p class="muted small">Lift and shift: arms lift high, weight shifts into your trail side, head may drift back, lead heel can come up. Classic: a centered turn with a steady head.</p>
       <label class="check"><input type="checkbox" id="keep"> Keep original videos (lets you re-check key frames later; uses more space)</label>
+    </section>
+    <section class="card">
+      <h3>Sync with home server</h3>
+      <p class="muted small">Keep the same swing library on your phone and computer through your home server. ${sync.state.enabled ? `Connected to <b>${esc(sync.state.serverUrl)}</b>.` : ''}</p>
+      ${sync.state.enabled ? `
+        <p class="small" id="syncStatus">${esc(sync.state.message)}</p>
+        <div class="row2"><button class="btn" id="syncNow">Sync now</button><button class="btn" id="syncOff">Disconnect</button></div>` : `
+        <label>Server address <input id="srv" type="url" inputmode="url" autocapitalize="off" placeholder="https://homepi.your-tailnet.ts.net" value="${esc(sync.state.serverUrl)}"></label>
+        <label>Access code <input id="tok" type="password" autocomplete="current-password"></label>
+        <button class="btn primary block" id="syncOn">Connect</button>
+        <p class="small error" id="syncStatus"></p>`}
     </section>
     <section class="card">
       <h3>Backup</h3>
@@ -390,10 +501,18 @@ async function viewSettings() {
       <p class="small"><b>iPhone:</b> open this page in Safari, tap Share, then “Add to Home Screen”.<br><b>Android:</b> in Chrome, tap ⋮ then “Install app” or “Add to Home screen”.</p>
       ${filmingTips()}
     </section>
-    <p class="disclaimer">Golf Swing Coach runs pose estimation on your device with Google MediaPipe. Videos never leave your phone.</p>
+    <p class="disclaimer">Golf Swing Coach runs pose estimation on your device with Google MediaPipe. Videos only leave this device if you connect your own home server.</p>
   </main>`;
   $('#handed').value = settings.handed;
   $('#keep').checked = settings.keepVideos;
+  $('#style').value = settings.style;
+  $('#style').addEventListener('change', (e) => { settings.style = e.target.value; save(); });
+  $('#syncOn')?.addEventListener('click', async (e) => {
+    e.target.disabled = true; $('#syncStatus').textContent = 'Connecting…';
+    try { await sync.connect($('#srv').value, $('#tok').value); route(); } catch (err) { $('#syncStatus').textContent = `⚠️ ${err.message}`; e.target.disabled = false; }
+  });
+  $('#syncNow')?.addEventListener('click', () => sync.sync().catch(() => {}));
+  $('#syncOff')?.addEventListener('click', async () => { await sync.disconnect(); route(); });
   const save = () => db.setSetting('settings', settings);
   $('#handed').addEventListener('change', (e) => { settings.handed = e.target.value; save(); });
   $('#keep').addEventListener('change', (e) => { settings.keepVideos = e.target.checked; save(); });
@@ -417,4 +536,4 @@ async function viewSettings() {
 
 // ---------- boot
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js');
-loadSettings().then(route);
+loadSettings().then(async () => { await sync.init(); route(); });

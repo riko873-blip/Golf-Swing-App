@@ -6,7 +6,10 @@ A mobile web app for analyzing your golf backswing from video.
 - **Pose estimation on your phone** with Google MediaPipe Pose Landmarker. Videos never leave your device.
 - **Automatic key frames**: address, halfway back, and top of the backswing. Adjust them by hand if needed.
 - **Written coaching feedback with photo evidence**: each finding has an annotated still (angles, reference lines, address-vs-top comparisons), a target, and a drill.
-- **Swing library** stored on the device (IndexedDB), with backup export/import.
+- **Preview and trim** each clip before analysis.
+- **Coaching styles**: *Lift and shift* (default: arms lift high, weight shifts into the trail side, head may drift back, lead heel may lift) or *Classic* (centered turn).
+- **Shot results**: tag each swing (good shot, slice, hook, push, pull, shank, fat, thin, pop-up). The app links that miss to the faults found in the swing and, after a few tagged swings, shows which faults go with your bad shots.
+- **Swing library** stored on the device (IndexedDB), with backup export/import, and optional **sync through your own home server** so phone and computer share one library.
 - Installable as a home-screen app (PWA) and works offline after the first load.
 
 ## What it checks
@@ -16,7 +19,9 @@ A mobile web app for analyzing your golf backswing from video.
 | Lead arm straightness at the top | any |
 | Head movement (side to side) | face-on / other |
 | Head height | any |
-| Hip and trail-knee sway | face-on |
+| Arm lift (hand height at the top) | any |
+| Weight shift into the trail side (lift and shift) / hip sway (classic) | face-on |
+| Lead heel (info) | face-on |
 | Shoulder and hip turn (estimate, not scored) | face-on |
 | Posture at address, keeping spine angle | down-the-line |
 | Hip depth (early extension) | down-the-line |
@@ -24,6 +29,16 @@ A mobile web app for analyzing your golf backswing from video.
 | Backswing tempo | any |
 
 Measurements are estimates from a single camera per angle. Rotation in particular is hard to read from 2D video, so turn angles are shown for reference only.
+
+## Home server (Raspberry Pi + Tailscale)
+
+`server/golf_sync_server.py` is a small standard-library Python server that serves the app and stores the swing library. On the Pi:
+
+```sh
+bash <(curl -fsSL https://raw.githubusercontent.com/riko873-blip/Golf-Swing-App/main/server/install-homepi.sh)
+```
+
+It installs a `golf-swing-coach` systemd service bound to localhost, publishes it on your tailnet with `tailscale serve` (HTTPS), and prints the address and access code. Open that address on each device, then in **Settings → Sync with home server** enter the access code. Re-run the script to update. Data lives in `~/golf-swings`.
 
 ## Running locally
 

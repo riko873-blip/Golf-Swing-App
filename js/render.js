@@ -102,7 +102,7 @@ function drawOverlays(ctx, overlays, frame, refFrame, map, s, panelRect) {
       line(ctx, [a[0] - dx * 0.25, a[1] - dy * 0.25], [b[0] + dx * 0.25, b[1] + dy * 0.25], col, 5 * s);
       if (o.label) label(ctx, o.label, [b[0] + dx * 0.25, b[1] + dy * 0.25], col, 15 * s);
     } else if (o.type === 'point') {
-      dot(ctx, ptOf(frame, o.pt, map), 8 * s, COLORS.accent);
+      dot(ctx, ptOf(frame, o.ptMid || o.pt, map), 8 * s, COLORS.accent);
     } else if (o.type === 'refV' || o.type === 'refH') {
       const src = o.from === 'address' && refFrame ? refFrame : frame;
       const p = ptOf(src, o.ptMid || o.pt, map);

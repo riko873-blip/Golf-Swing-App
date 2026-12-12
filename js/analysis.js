@@ -4,9 +4,14 @@
 // lm are normalized image coords (0..1), wlm are MediaPipe world coords in metres.
 
 export const L = {
-  NOSE: 0, L_EAR: 7, R_EAR: 8,
+  NOSE: 0, L_EAR: 7, R_EAR: 8, L_HEEL: 29, R_HEEL: 30,
   L_SH: 11, R_SH: 12, L_EL: 13, R_EL: 14, L_WR: 15, R_WR: 16,
   L_HIP: 23, R_HIP: 24, L_KNEE: 25, R_KNEE: 26, L_ANK: 27, R_ANK: 28,
+};
+
+export const STYLES = {
+  'lift-shift': 'Lift and shift',
+  classic: 'Classic (centered turn)',
 };
 
 export const VIEWS = {
@@ -49,6 +54,7 @@ export function sideIdx(handed) {
     leadHip: pick(lead, 'HIP'), trailHip: pick(trail, 'HIP'),
     leadKnee: pick(lead, 'KNEE'), trailKnee: pick(trail, 'KNEE'),
     leadAnk: pick(lead, 'ANK'), trailAnk: pick(trail, 'ANK'),
+    leadHeel: pick(lead, 'HEEL'), trailHeel: pick(trail, 'HEEL'),
   };
 }
 
@@ -184,7 +190,8 @@ export function cleanFrames(frames, w, h) {
 }
 
 export function analyzeSwing(rawFrames, opts) {
-  const { width: w, height: h, handed = 'right' } = opts;
+  const { width: w, height: h, handed = 'right', style = 'lift-shift' } = opts;
+  const LS = style === 'lift-shift';
   const frames = cleanFrames(rawFrames, w, h);
   const phases = opts.phases || detectPhases(frames, w, h);
   if (phases && !opts.phases && phases.confidence < 0.15) return { error: 'Could not find a clear backswing in this video. Make sure your whole body is in view, the camera is still, and the clip includes address and the top of your backswing.' };
@@ -261,25 +268,56 @@ export function analyzeSwing(rawFrames, opts) {
     });
   }
 
+  // --- Arm lift: how high the hands get above the shoulders at the top, and
+  // how far the lead arm is raised from the torso.
+  {
+    const handsT = mid(P(fT, L.L_WR), P(fT, L.R_WR)), shT = mid(P(fT, L.L_SH), P(fT, L.R_SH));
+    const lift = (shT[1] - handsT[1]) / torso; // + = hands above shoulders
+    const elev = W(fT, s.leadSh) ? angle3(W(fT, s.leadHip), W(fT, s.leadSh), W(fT, s.leadWr)) : NaN;
+    Object.assign(metrics, { handLift: lift, leadArmElevation: elev });
+    const st = LS ? grade(lift, 0.3, 0.1) : grade(lift, 0.15, -0.05);
+    findings.push({
+      id: 'arm-lift', title: LS ? 'The lift: hands at the top' : 'Hand height at the top',
+      value: `${lift >= 0 ? 'above' : 'below'} shoulders by ${pct(Math.abs(lift))} of torso${Number.isFinite(elev) ? `, lead arm raised ${r0(elev)}°` : ''}`,
+      status: st, frame: 'top', priority: LS ? 1 : 6,
+      target: LS ? 'hands well above the trail shoulder (30%+ of torso), lead arm raised about 90°' : 'hands at or above shoulder height',
+      text: st === 'good'
+        ? (LS ? 'You lift your arms well: your hands finish high above your trail shoulder, giving you a tall, wide backswing with plenty of room to drop the club into the slot.' : 'Your hands reach a full height at the top.')
+        : LS
+          ? 'Your hands stay low at the top, so the arms are mostly turning around your body instead of lifting. The "lift" half of the move is missing, which flattens the swing and costs height and speed.'
+          : 'Your hands finish low at the top, a short or very flat backswing.',
+      drill: st === 'good' ? null : 'Take your posture, turn your chest halfway back, then simply raise both arms straight up until your hands are above your trail shoulder. Repeat 10 times slowly, then blend the turn and lift into one motion.',
+      overlays: [{ type: 'refH', from: 'top', ptMid: [L.L_SH, L.R_SH], label: 'shoulder height' }, { type: 'point', ptMid: [L.L_WR, L.R_WR] }, ...(LS ? [{ type: 'angle', pts: [s.leadHip, s.leadSh, s.leadWr], label: Number.isFinite(elev) ? `${r0(elev)}°` : '', status: st }] : [])],
+    });
+  }
+
   // --- Head movement (2D, normalized by torso length)
   const hA = P(fA, L.NOSE), hT = P(fT, L.NOSE);
   const headDx = (hT[0] - hA[0]) / torso, headDy = (hT[1] - hA[1]) / torso;
   Object.assign(metrics, { headDx, headDy });
   if (view !== 'dtl') {
     const lat = Math.abs(headDx);
-    const st = grade(lat, 0.12, 0.22, false);
     // direction relative to target: trail side is where the trail ankle is
     const trailDir = Math.sign(P(fA, s.trailAnk)[0] - P(fA, s.leadAnk)[0]) || 1;
     const towardTarget = headDx * trailDir < 0;
+    const reverse = towardTarget && lat > 0.08;
+    let st;
+    if (reverse) st = lat > 0.15 ? 'fix' : 'watch';
+    else if (LS) st = lat <= 0.35 ? 'good' : lat <= 0.5 ? 'watch' : 'fix';
+    else st = grade(lat, 0.12, 0.22, false);
     findings.push({
-      id: 'head-sway', title: 'Head movement (side to side)', value: `${pct(lat)} of torso ${lat > 0.03 ? (towardTarget ? 'toward target' : 'away from target') : ''}`.trim(), status: towardTarget && lat > 0.08 ? (st === 'good' ? 'watch' : 'fix') : st, frame: 'compare', priority: 1,
-      target: 'under ~12% of your torso length; a small shift away from the target is fine',
-      text: towardTarget && lat > 0.08
+      id: 'head-sway', title: 'Head movement (side to side)', value: `${pct(lat)} of torso ${lat > 0.03 ? (towardTarget ? 'toward target' : 'away from target') : ''}`.trim(), status: st, frame: 'compare', priority: 1,
+      target: LS ? 'head may drift back with the shift (up to ~35% of torso), never toward the target' : 'under ~12% of your torso length; a small shift away from the target is fine',
+      text: reverse
         ? 'Your head moves toward the target during the backswing. That is the classic "reverse pivot": your weight ends up on your lead side at the top and you tend to hit steep or thin.'
         : st === 'good'
-          ? 'Your head stays steady as you turn, a solid center for the swing.'
-          : 'Your head drifts away from the target during the backswing. Some shift is normal, but this much makes it hard to return to the ball consistently.',
-      drill: st === 'good' && !(towardTarget && lat > 0.08) ? null : 'Set up with your head just touching a wall or an alignment stick (or have a friend hold a club against it) and make slow backswings keeping the contact.',
+          ? (LS && lat > 0.08 ? 'Your head travels back with your weight shift, which is exactly what the shift is meant to do.' : 'Your head stays steady as you turn, a solid center for the swing.')
+          : LS
+            ? 'Your head travels a long way back. Shifting is the goal, but this much tends to leave you stuck behind the ball on the way down.'
+            : 'Your head drifts away from the target during the backswing. Some shift is normal, but this much makes it hard to return to the ball consistently.',
+      drill: st === 'good' ? null : reverse
+        ? 'Feel your chest and head move a few inches toward your trail foot as you start back, so at the top your lead shoulder is over the ball, not past it.'
+        : 'Set up with an alignment stick in the ground just outside your trail ear and make backswings without your head touching it.',
       overlays: [{ type: 'refV', from: 'address', pt: L.NOSE, label: 'address head line' }, { type: 'point', pt: L.NOSE }],
     });
   }
@@ -310,16 +348,50 @@ export function analyzeSwing(rawFrames, opts) {
     const hipShift = ((hipT[0] - mid(P(fA, L.L_HIP), P(fA, L.R_HIP))[0]) * trailDir) / torso;
     Object.assign(metrics, { hipShift, kneePast });
     const swaying = hipPast > -0.05 || kneePast > 0.08;
-    const st = swaying ? (hipPast > 0.05 || kneePast > 0.15 ? 'fix' : 'watch') : hipShift > 0.3 ? 'watch' : 'good';
-    findings.push({
-      id: 'hip-sway', title: 'Hip and trail knee sway', value: `hips shifted ${pct(Math.max(0, hipShift))} of torso`, status: st, frame: 'top', priority: 2,
-      target: 'hips and trail knee stay inside your trail foot',
-      text: st === 'good'
-        ? 'Your hips turn instead of sliding, staying inside your trail foot at the top.'
-        : 'Your hips or trail knee slide outside your trail foot instead of turning. Sliding moves the low point of your swing and robs you of power.',
-      drill: st === 'good' ? null : 'Put an alignment stick or umbrella vertically just outside your trail foot. Make backswings without your hip touching it; feel the trail hip turn back, not slide sideways.',
-      overlays: [{ type: 'vline', pt: s.trailAnk, label: 'trail foot' }, { type: 'line', pts: [s.trailHip, s.trailKnee] }, { type: 'line', pts: [s.trailKnee, s.trailAnk] }],
-    });
+    const stance = Math.abs(P(fA, s.trailAnk)[0] - P(fA, s.leadAnk)[0]) || torso;
+    const shift = ((hipT[0] - mid(P(fA, L.L_HIP), P(fA, L.R_HIP))[0]) * trailDir) / stance; // fraction of stance width
+    metrics.hipShiftStance = shift;
+    if (LS) {
+      const st = hipPast > 0.05 || kneePast > 0.15 ? 'fix' : swaying ? 'watch' : shift < -0.05 ? 'fix' : shift < 0.05 ? 'watch' : 'good';
+      findings.push({
+        id: 'weight-shift', title: 'The shift: weight into your trail side', value: `hips moved ${pct(shift)} of stance width ${shift >= 0 ? 'back' : 'toward target'}`, status: st, frame: 'compare', priority: 1,
+        target: 'hips move back about 5–30% of your stance, staying inside the trail foot',
+        text: st === 'good'
+          ? 'You shift into your trail side: your hips move back over your trail leg while staying inside your trail foot. That loads the trail side the way lift-and-shift wants.'
+          : shift < -0.05
+            ? 'Your hips move toward the target in the backswing, the opposite of the shift. Your weight ends up on your lead side at the top (a reverse pivot).'
+            : swaying
+              ? 'You shift, but your hips or trail knee slide past your trail foot. Keep the shift inside the trail foot so you can push back off it.'
+              : 'Your hips stay centered, so there is little shift into your trail side. You will not have much to push off on the way down.',
+        drill: st === 'good' ? null : swaying
+          ? 'Put an alignment stick vertically just outside your trail foot and shift back until your trail hip is over your trail heel without touching the stick.'
+          : 'Make "step-back" rehearsals: as you take the club back, feel your belt buckle and chest move over your trail knee, with most of your pressure in your trail heel at the top.',
+        overlays: [{ type: 'refV', from: 'address', ptMid: [L.L_HIP, L.R_HIP], label: 'address hip center' }, { type: 'vline', pt: s.trailAnk, label: 'trail foot' }, { type: 'point', ptMid: [L.L_HIP, L.R_HIP] }],
+      });
+      // lead heel: allowed (and common) in this style, so information only
+      const heelLift = (P(fA, s.leadHeel)[1] - P(fT, s.leadHeel)[1]) / torso;
+      metrics.leadHeelLift = heelLift;
+      findings.push({
+        id: 'lead-heel', title: 'Lead heel', value: heelLift > 0.04 ? 'lifted' : 'stayed down', status: 'info', frame: 'top', priority: 8,
+        target: 'either is fine; letting it lift helps a bigger shift and turn',
+        text: heelLift > 0.04
+          ? 'Your lead heel comes off the ground as you load into your trail side. That is fine with this style, just replant it to start the downswing.'
+          : 'Your lead heel stays down. If you feel restricted, letting it lift a little makes the shift and lift easier.',
+        drill: null,
+        overlays: [{ type: 'point', pt: s.leadHeel }],
+      });
+    } else {
+      const st = swaying ? (hipPast > 0.05 || kneePast > 0.15 ? 'fix' : 'watch') : hipShift > 0.3 ? 'watch' : 'good';
+      findings.push({
+        id: 'hip-sway', title: 'Hip and trail knee sway', value: `hips shifted ${pct(Math.max(0, hipShift))} of torso`, status: st, frame: 'top', priority: 2,
+        target: 'hips and trail knee stay inside your trail foot',
+        text: st === 'good'
+          ? 'Your hips turn instead of sliding, staying inside your trail foot at the top.'
+          : 'Your hips or trail knee slide outside your trail foot instead of turning. Sliding moves the low point of your swing and robs you of power.',
+        drill: st === 'good' ? null : 'Put an alignment stick or umbrella vertically just outside your trail foot. Make backswings without your hip touching it; feel the trail hip turn back, not slide sideways.',
+        overlays: [{ type: 'vline', pt: s.trailAnk, label: 'trail foot' }, { type: 'line', pts: [s.trailHip, s.trailKnee] }, { type: 'line', pts: [s.trailKnee, s.trailAnk] }],
+      });
+    }
   }
 
   // --- Posture (down-the-line)
@@ -376,13 +448,18 @@ export function analyzeSwing(rawFrames, opts) {
   Object.assign(metrics, { trailKneeAddress: kA, trailKneeTop: kT });
   {
     const straighten = kT - kA;
-    const st = straighten > 20 || kT > 172 ? 'fix' : straighten > 12 ? 'watch' : 'good';
+    // lift-and-shift lets the trail leg straighten some as you load into it
+    const st = LS
+      ? (straighten > 30 || kT > 176 ? 'fix' : straighten > 20 ? 'watch' : 'good')
+      : (straighten > 20 || kT > 172 ? 'fix' : straighten > 12 ? 'watch' : 'good');
     findings.push({
       id: 'trail-knee', title: 'Trail knee flex', value: `${r0(kA)}° at address → ${r0(kT)}° at top`, status: st, frame: 'compare', priority: 4,
       target: 'keep most of your address knee flex',
       text: st === 'good'
         ? 'You keep flex in your trail knee, giving you a stable base to turn against.'
-        : 'Your trail leg straightens during the backswing. A little is fine, but locking it lets your hips over-rotate and you lose your posture.',
+        : LS
+          ? 'Your trail leg straightens a lot as you shift. Some straightening is fine in this style, but a locked trail knee leaves nothing to push off with.'
+          : 'Your trail leg straightens during the backswing. A little is fine, but locking it lets your hips over-rotate and you lose your posture.',
       drill: st === 'good' ? null : 'Squeeze a ball or headcover between your knees while making backswings; keep the trail knee flexed and pointing slightly in.',
       overlays: [{ type: 'angle', pts: [s.trailHip, s.trailKnee, s.trailAnk], label: `${r0(kT)}°`, status: st }],
     });
