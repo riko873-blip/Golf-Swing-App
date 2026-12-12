@@ -1,0 +1,91 @@
+// Tiny IndexedDB wrapper: swing records + binary blobs (videos, images).
+const DB_NAME = 'golf-swing-coach';
+let dbp;
+
+function open() {
+  if (dbp) return dbp;
+  dbp = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      db.createObjectStore('swings', { keyPath: 'id' });
+      db.createObjectStore('blobs');
+      db.createObjectStore('settings');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbp;
+}
+
+async function tx(store, mode, fn) {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(store, mode);
+    const s = t.objectStore(store);
+    let result;
+    const r = fn(s);
+    if (r && 'onsuccess' in r) r.onsuccess = () => { result = r.result; };
+    t.oncomplete = () => resolve(result);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error || new Error('Storage transaction aborted (the phone may be out of space).'));
+  });
+}
+
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+export const db = {
+  listSwings: async () => (await tx('swings', 'readonly', (s) => s.getAll())).sort((a, b) => b.createdAt - a.createdAt),
+  getSwing: (id) => tx('swings', 'readonly', (s) => s.get(id)),
+  putSwing: (sw) => tx('swings', 'readwrite', (s) => s.put(sw)),
+  deleteSwing: async (id) => {
+    const sw = await db.getSwing(id);
+    if (sw) for (const k of blobKeys(sw)) await db.deleteBlob(k);
+    return tx('swings', 'readwrite', (s) => s.delete(id));
+  },
+  getBlob: (k) => tx('blobs', 'readonly', (s) => s.get(k)),
+  putBlob: (k, b) => tx('blobs', 'readwrite', (s) => s.put(b, k)),
+  deleteBlob: (k) => tx('blobs', 'readwrite', (s) => s.delete(k)),
+  getSetting: (k) => tx('settings', 'readonly', (s) => s.get(k)),
+  setSetting: (k, v) => tx('settings', 'readwrite', (s) => s.put(v, k)),
+};
+
+export function blobKeys(sw) {
+  const keys = [];
+  for (const a of sw.angles || []) {
+    if (a.videoKey) keys.push(a.videoKey);
+    if (a.keyFramesKey) keys.push(a.keyFramesKey);
+    if (a.thumbKey) keys.push(a.thumbKey);
+    for (const f of a.findings || []) if (f.imageKey) keys.push(f.imageKey);
+  }
+  return keys;
+}
+
+const toDataURL = (b) => new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+const fromDataURL = async (u) => (await fetch(u)).blob();
+
+// Backup file: swing records + images (videos optional, they are large).
+export async function exportLibrary({ includeVideos = false } = {}) {
+  const swings = await db.listSwings();
+  const blobs = {};
+  for (const sw of swings) {
+    for (const k of blobKeys(sw)) {
+      if (!includeVideos && k.endsWith(':video')) continue;
+      const b = await db.getBlob(k);
+      if (b) blobs[k] = await toDataURL(b);
+    }
+  }
+  return new Blob([JSON.stringify({ app: 'golf-swing-coach', version: 1, exportedAt: new Date().toISOString(), swings, blobs })], { type: 'application/json' });
+}
+
+export async function importLibrary(file) {
+  const data = JSON.parse(await file.text());
+  if (data.app !== 'golf-swing-coach') throw new Error('That file is not a Golf Swing Coach backup.');
+  let n = 0;
+  for (const [k, u] of Object.entries(data.blobs || {})) await db.putBlob(k, await fromDataURL(u));
+  for (const sw of data.swings || []) {
+    for (const a of sw.angles || []) if (a.videoKey && !(a.videoKey in (data.blobs || {})) && !(await db.getBlob(a.videoKey))) a.videoKey = null;
+    await db.putSwing(sw); n++;
+  }
+  return n;
+}

@@ -1,0 +1,439 @@
+// Pure swing-analysis logic: no DOM, no MediaPipe. Testable in Node.
+// Input is a series of pose frames sampled from one video:
+//   { t: seconds, lm: [[x,y,z,vis] x33] | null, wlm: [[x,y,z] x33] | null }
+// lm are normalized image coords (0..1), wlm are MediaPipe world coords in metres.
+
+export const L = {
+  NOSE: 0, L_EAR: 7, R_EAR: 8,
+  L_SH: 11, R_SH: 12, L_EL: 13, R_EL: 14, L_WR: 15, R_WR: 16,
+  L_HIP: 23, R_HIP: 24, L_KNEE: 25, R_KNEE: 26, L_ANK: 27, R_ANK: 28,
+};
+
+export const VIEWS = {
+  auto: 'Auto-detect',
+  'face-on': 'Face-on',
+  dtl: 'Down-the-line',
+  other: 'Other angle',
+};
+
+const deg = (r) => (r * 180) / Math.PI;
+const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, ((a[2] ?? 0) + (b[2] ?? 0)) / 2];
+const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+export function angle3(a, b, c) {
+  // angle ABC in degrees, works for 2D or 3D points
+  const is3 = a.length >= 3 && b.length >= 3 && c.length >= 3;
+  const u = [a[0] - b[0], a[1] - b[1], is3 ? a[2] - b[2] : 0];
+  const v = [c[0] - b[0], c[1] - b[1], is3 ? c[2] - b[2] : 0];
+  const dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const nu = Math.hypot(...u), nv = Math.hypot(...v);
+  if (!nu || !nv) return NaN;
+  return deg(Math.acos(Math.max(-1, Math.min(1, dot / (nu * nv)))));
+}
+
+
+// Convert a frame's normalized landmarks to pixel-proportional coords so that
+// distances are not distorted by the video's aspect ratio.
+export function px(frame, i, w, h) {
+  const p = frame.lm[i];
+  return [p[0] * w, p[1] * h];
+}
+
+export function sideIdx(handed) {
+  const lead = handed === 'left' ? 'R' : 'L';
+  const trail = lead === 'L' ? 'R' : 'L';
+  const pick = (s, n) => L[`${s}_${n}`];
+  return {
+    leadSh: pick(lead, 'SH'), leadEl: pick(lead, 'EL'), leadWr: pick(lead, 'WR'),
+    trailSh: pick(trail, 'SH'), trailEl: pick(trail, 'EL'), trailWr: pick(trail, 'WR'),
+    leadHip: pick(lead, 'HIP'), trailHip: pick(trail, 'HIP'),
+    leadKnee: pick(lead, 'KNEE'), trailKnee: pick(trail, 'KNEE'),
+    leadAnk: pick(lead, 'ANK'), trailAnk: pick(trail, 'ANK'),
+  };
+}
+
+function smooth(arr, k = 2) {
+  return arr.map((_, i) => {
+    let s = 0, n = 0;
+    for (let j = i - k; j <= i + k; j++) if (j >= 0 && j < arr.length && Number.isFinite(arr[j])) { s += arr[j]; n++; }
+    return n ? s / n : NaN;
+  });
+}
+
+function fillGaps(arr) {
+  const out = arr.slice();
+  let last = NaN;
+  for (let i = 0; i < out.length; i++) { if (Number.isFinite(out[i])) last = out[i]; else out[i] = last; }
+  last = NaN;
+  for (let i = out.length - 1; i >= 0; i--) { if (Number.isFinite(out[i])) last = out[i]; else out[i] = last; }
+  return out;
+}
+
+export function torsoLen(frame, w, h) {
+  const sh = mid(px(frame, L.L_SH, w, h), px(frame, L.R_SH, w, h));
+  const hp = mid(px(frame, L.L_HIP, w, h), px(frame, L.R_HIP, w, h));
+  return dist2(sh, hp);
+}
+
+// Find address (A) and top of backswing (T) frame indices.
+export function detectPhases(frames, w, h) {
+  const valid = frames.map((f) => !!(f && f.lm));
+  const nValid = valid.filter(Boolean).length;
+  if (nValid < 5) return null;
+
+  const hx = fillGaps(frames.map((f) => (f && f.lm ? (f.lm[L.L_WR][0] + f.lm[L.R_WR][0]) / 2 * w : NaN)));
+  const hy = fillGaps(frames.map((f) => (f && f.lm ? (f.lm[L.L_WR][1] + f.lm[L.R_WR][1]) / 2 * h : NaN)));
+  const shy = fillGaps(frames.map((f) => (f && f.lm ? (f.lm[L.L_SH][1] + f.lm[L.R_SH][1]) / 2 * h : NaN)));
+  const sy = smooth(hy, 2), sx = smooth(hx, 2);
+  const torsos = frames.filter((f) => f && f.lm).map((f) => torsoLen(f, w, h)).sort((a, b) => a - b);
+  const torso = torsos[Math.floor(torsos.length / 2)] || 1;
+
+  // Top: first local minimum of hand height (smallest y = highest hands) above
+  // the shoulders, followed by a clear drop (the downswing). Fallback: global min.
+  let top = -1;
+  for (let i = 2; i < sy.length - 2; i++) {
+    if (!valid[i]) continue;
+    const isMin = sy[i] <= sy[i - 1] && sy[i] <= sy[i + 1] && sy[i] <= sy[i - 2] && sy[i] <= sy[i + 2];
+    if (!isMin || sy[i] > shy[i] + 0.1 * torso) continue;
+    // must drop by at least half a torso afterwards
+    let maxAfter = -Infinity;
+    for (let j = i + 1; j < sy.length; j++) maxAfter = Math.max(maxAfter, sy[j]);
+    // must have risen from at least half a torso below
+    let maxBefore = -Infinity;
+    for (let j = 0; j < i; j++) maxBefore = Math.max(maxBefore, sy[j]);
+    if (maxAfter - sy[i] > 0.5 * torso && maxBefore - sy[i] > 0.5 * torso) {
+      // refine: take the true min within a small neighbourhood plateau
+      let best = i;
+      for (let j = i; j < Math.min(sy.length, i + 4); j++) if (valid[j] && sy[j] < sy[best]) best = j;
+      top = best;
+      break;
+    }
+  }
+  if (top < 0) {
+    let best = -1;
+    for (let i = 0; i < sy.length; i++) if (valid[i] && (best < 0 || sy[i] < sy[best])) best = i;
+    top = best;
+  }
+  if (top <= 0) return null;
+
+  // Address: lowest hands before the top, then the last still frame after it.
+  let low = -1;
+  for (let i = 0; i < top; i++) if (valid[i] && (low < 0 || sy[i] > sy[low])) low = i;
+  if (low < 0) return null;
+  let address = low;
+  for (let i = low; i < top; i++) {
+    if (!valid[i]) continue;
+    if (Math.hypot(sx[i] - sx[low], sy[i] - sy[low]) < 0.08 * torso) address = i; else break;
+  }
+
+  // Mid-backswing: between A and T, frame where hands are closest to shoulder... we
+  // use "hands at hip height" as the lead-arm-parallel-ish checkpoint.
+  const hipY = (f) => (f.lm[L.L_HIP][1] + f.lm[L.R_HIP][1]) / 2 * h;
+  let midIdx = -1, bestD = Infinity;
+  for (let i = address + 1; i < top; i++) {
+    if (!valid[i]) continue;
+    const target = (hipY(frames[i]) + shy[i]) / 2;
+    const d = Math.abs(sy[i] - target);
+    if (d < bestD) { bestD = d; midIdx = i; }
+  }
+
+  const risen = sy[low] - sy[top];
+  const confidence = Math.max(0, Math.min(1, (risen / torso - 0.5) / 1.0)) * (nValid / frames.length);
+  return { address, top, mid: midIdx, torso, confidence };
+}
+
+export function detectView(frame, w, h) {
+  if (!frame || !frame.lm) return 'other';
+  const shw = dist2(px(frame, L.L_SH, w, h), px(frame, L.R_SH, w, h));
+  const t = torsoLen(frame, w, h) || 1;
+  const r = shw / t;
+  if (r > 0.6) return 'face-on';
+  if (r < 0.42) return 'dtl';
+  return 'other';
+}
+
+function grade(value, good, watch, higherIsBetter = true) {
+  if (!Number.isFinite(value)) return 'unknown';
+  if (higherIsBetter) return value >= good ? 'good' : value >= watch ? 'watch' : 'fix';
+  return value <= good ? 'good' : value <= watch ? 'watch' : 'fix';
+}
+
+function rangeGrade(v, [gLo, gHi], [wLo, wHi]) {
+  if (!Number.isFinite(v)) return 'unknown';
+  if (v >= gLo && v <= gHi) return 'good';
+  if (v >= wLo && v <= wHi) return 'watch';
+  return 'fix';
+}
+
+const r0 = (v) => (Number.isFinite(v) ? Math.round(v) : '–');
+const pct = (v) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '–');
+
+// Build findings for one video. Each finding references a key frame and
+// a list of overlays that the renderer draws as photo evidence.
+// Drop frames where the "person" is not a clear, whole-body detection
+// (MediaPipe will occasionally hallucinate a body in a close-up of a ball).
+export function cleanFrames(frames, w, h) {
+  const KEY = [L.L_SH, L.R_SH, L.L_HIP, L.R_HIP, L.L_KNEE, L.R_KNEE, L.L_ANK, L.R_ANK, L.L_WR, L.R_WR];
+  return frames.map((f) => {
+    if (!f || !f.lm) return { t: f?.t, lm: null, wlm: null };
+    const vis = KEY.reduce((s, i) => s + (f.lm[i][3] ?? 1), 0) / KEY.length;
+    const ys = [L.NOSE, L.L_ANK, L.R_ANK].map((i) => f.lm[i][1] * h);
+    const bodyH = Math.max(...ys) - Math.min(...ys);
+    return vis >= 0.5 && bodyH >= 0.2 * h ? f : { t: f.t, lm: null, wlm: null };
+  });
+}
+
+export function analyzeSwing(rawFrames, opts) {
+  const { width: w, height: h, handed = 'right' } = opts;
+  const frames = cleanFrames(rawFrames, w, h);
+  const phases = opts.phases || detectPhases(frames, w, h);
+  if (phases && !opts.phases && phases.confidence < 0.15) return { error: 'Could not find a clear backswing in this video. Make sure your whole body is in view, the camera is still, and the clip includes address and the top of your backswing.' };
+  if (!phases || !frames[phases.address]?.lm || !frames[phases.top]?.lm) return { error: 'Could not find a golfer in enough frames. Make sure your whole body is in view and well lit.' };
+  const fA = frames[phases.address], fT = frames[phases.top];
+  let view = opts.view && opts.view !== 'auto' ? opts.view : detectView(fA, w, h);
+  const s = sideIdx(handed);
+  const torso = torsoLen(fA, w, h) || phases.torso;
+  const P = (f, i) => px(f, i, w, h);
+  const W = (f, i) => (f.wlm ? f.wlm[i] : null);
+  const findings = [];
+  const metrics = {};
+
+  // --- Lead arm at the top (3D if available)
+  const leadArm = W(fT, s.leadSh)
+    ? angle3(W(fT, s.leadSh), W(fT, s.leadEl), W(fT, s.leadWr))
+    : angle3(P(fT, s.leadSh), P(fT, s.leadEl), P(fT, s.leadWr));
+  metrics.leadArm = leadArm;
+  {
+    const st = grade(leadArm, 155, 140);
+    findings.push({
+      id: 'lead-arm', title: 'Lead arm at the top', value: `${r0(leadArm)}°`, status: st, frame: 'top', priority: 3,
+      target: '155° or straighter',
+      text: st === 'good'
+        ? 'Your lead arm stays long and fairly straight at the top, which keeps your swing arc wide and consistent.'
+        : `Your lead elbow is bending to about ${r0(leadArm)}° at the top. A collapsing lead arm narrows your arc and makes the strike less consistent.`,
+      drill: st === 'good' ? null : 'Make slow half-backswings with a towel under your trail armpit, feeling your lead arm stay "long" as your chest turns. Only go as far back as you can keep the arm extended.',
+      overlays: [{ type: 'angle', pts: [s.leadSh, s.leadEl, s.leadWr], label: `${r0(leadArm)}°`, status: st }],
+    });
+  }
+
+  // --- Shoulder and hip turn. Only measured face-on, where the shoulder line's
+  // apparent width shrinks as you turn (width = cos(turn) x address width).
+  // Down-the-line the lead shoulder is hidden at the top and depth estimates are
+  // too unreliable to give a number.
+  if (view === 'face-on') {
+    const turnOf = (a, b) => {
+      // narrowest apparent width between address and top (the top frame itself is
+      // often misread when the arms are overhead)
+      const wA = dist2(P(fA, a), P(fA, b));
+      let wMin = Infinity;
+      for (let i = phases.address; i <= phases.top; i++) if (frames[i]?.lm) wMin = Math.min(wMin, dist2(P(frames[i], a), P(frames[i], b)));
+      return deg(Math.acos(Math.max(0, Math.min(1, wMin / (wA || 1)))));
+    };
+    const shTurn = turnOf(L.L_SH, L.R_SH), hipTurn = turnOf(L.L_HIP, L.R_HIP);
+    const xf = shTurn - hipTurn;
+    Object.assign(metrics, { shTurn, hipTurn, xFactor: xf });
+    const shTxt = shTurn >= 80 ? `≈${r0(shTurn)}° or more` : `≈${r0(shTurn)}°`;
+    const st = 'info';
+    findings.push({
+      id: 'shoulder-turn', title: 'Shoulder turn', value: shTxt, status: st, frame: 'compare', priority: 2,
+      target: 'about 85–100° (back facing the target)',
+      text: shTurn >= 75
+        ? `Your shoulders look to make a full turn (${shTxt}), coiling your back toward the target.`
+        : `The camera estimate puts your shoulder turn around ${r0(shTurn)}°. Pose models tend to under-read rotation, so check the photo: at the top your back should face the target and your lead shoulder should be under your chin.`,
+      drill: shTurn >= 75 ? null : 'If the photo confirms a short turn: cross a club over your chest, take your golf posture and turn until the shaft points at or past the ball. Let your lead heel or knee move a little if you need to.',
+      overlays: [{ type: 'line', pts: [L.L_SH, L.R_SH], label: 'shoulders', color: 'accent' }, { type: 'line', pts: [L.L_HIP, L.R_HIP], label: 'hips', color: 'accent2' }],
+      note: 'Shown for reference and not scored: rotation is the hardest thing to measure from one camera, and readings are often 20–30° low.',
+    });
+    const hs = 'info';
+    findings.push({
+      id: 'hip-turn', title: 'Hip turn and coil', value: `≈${r0(hipTurn)}° hips`, status: hs, frame: 'compare', priority: 4,
+      target: 'hips about 35–50°, clearly less than the shoulders',
+      text: hipTurn >= 25 && hipTurn <= 55
+        ? `Your hips turn about ${r0(hipTurn)}° while your shoulders turn more, building coil between them.`
+        : hipTurn < 25
+          ? `Your hips barely turn (about ${r0(hipTurn)}°). Restricting the hips too much can strain your back and shorten your shoulder turn.`
+          : `Your hips turn about ${r0(hipTurn)}°, close to your shoulders, so there is little coil between them.`,
+      note: 'Shown for reference and not scored (single-camera rotation estimate).',
+      drill: hipTurn >= 25 && hipTurn <= 55 ? null : hipTurn < 25
+        ? 'Let your trail hip pocket move back behind you as you turn, keeping the trail knee flexed.'
+        : 'Feel your lead knee point toward the ball (not across it) during the backswing, so the hips resist while the shoulders keep turning.',
+      overlays: [{ type: 'line', pts: [L.L_HIP, L.R_HIP], label: 'hips', color: 'accent2' }],
+    });
+  }
+
+  // --- Head movement (2D, normalized by torso length)
+  const hA = P(fA, L.NOSE), hT = P(fT, L.NOSE);
+  const headDx = (hT[0] - hA[0]) / torso, headDy = (hT[1] - hA[1]) / torso;
+  Object.assign(metrics, { headDx, headDy });
+  if (view !== 'dtl') {
+    const lat = Math.abs(headDx);
+    const st = grade(lat, 0.12, 0.22, false);
+    // direction relative to target: trail side is where the trail ankle is
+    const trailDir = Math.sign(P(fA, s.trailAnk)[0] - P(fA, s.leadAnk)[0]) || 1;
+    const towardTarget = headDx * trailDir < 0;
+    findings.push({
+      id: 'head-sway', title: 'Head movement (side to side)', value: `${pct(lat)} of torso ${lat > 0.03 ? (towardTarget ? 'toward target' : 'away from target') : ''}`.trim(), status: towardTarget && lat > 0.08 ? (st === 'good' ? 'watch' : 'fix') : st, frame: 'compare', priority: 1,
+      target: 'under ~12% of your torso length; a small shift away from the target is fine',
+      text: towardTarget && lat > 0.08
+        ? 'Your head moves toward the target during the backswing. That is the classic "reverse pivot": your weight ends up on your lead side at the top and you tend to hit steep or thin.'
+        : st === 'good'
+          ? 'Your head stays steady as you turn, a solid center for the swing.'
+          : 'Your head drifts away from the target during the backswing. Some shift is normal, but this much makes it hard to return to the ball consistently.',
+      drill: st === 'good' && !(towardTarget && lat > 0.08) ? null : 'Set up with your head just touching a wall or an alignment stick (or have a friend hold a club against it) and make slow backswings keeping the contact.',
+      overlays: [{ type: 'refV', from: 'address', pt: L.NOSE, label: 'address head line' }, { type: 'point', pt: L.NOSE }],
+    });
+  }
+  {
+    const vert = headDy; // + = dropped (moved down), - = rose
+    const st = grade(Math.abs(vert), 0.08, 0.15, false);
+    findings.push({
+      id: 'head-height', title: 'Head height', value: Math.abs(vert) < 0.03 ? 'steady' : `${vert > 0 ? 'dropped' : 'rose'} ${pct(Math.abs(vert))} of torso`, status: st, frame: 'compare', priority: 5,
+      target: 'within ~8% of your torso length',
+      text: st === 'good'
+        ? 'Your head height stays level from address to the top.'
+        : vert > 0
+          ? 'Your head dips during the backswing, usually from extra knee bend or a tilting spine. Expect fat shots if you have to stand back up through impact.'
+          : 'Your head rises during the backswing, a sign you are standing up out of your posture. That often leads to thin or topped shots.',
+      drill: st === 'good' ? null : 'Rehearse backswings in front of a mirror with a strip of tape at the top of your head; keep it within the tape line until the top.',
+      overlays: [{ type: 'refH', from: 'address', pt: L.NOSE, label: 'address head height' }, { type: 'point', pt: L.NOSE }],
+    });
+  }
+
+  // --- Hip / knee sway (face-on)
+  if (view === 'face-on') {
+    const trailDir = Math.sign(P(fA, s.trailAnk)[0] - P(fA, s.leadAnk)[0]) || 1;
+    const hipT = mid(P(fT, L.L_HIP), P(fT, L.R_HIP));
+    const trailAnkT = P(fT, s.trailAnk);
+    const trailKneeT = P(fT, s.trailKnee);
+    const hipPast = ((hipT[0] - trailAnkT[0]) * trailDir) / torso; // >0 = hips outside trail foot
+    const kneePast = ((trailKneeT[0] - trailAnkT[0]) * trailDir) / torso;
+    const hipShift = ((hipT[0] - mid(P(fA, L.L_HIP), P(fA, L.R_HIP))[0]) * trailDir) / torso;
+    Object.assign(metrics, { hipShift, kneePast });
+    const swaying = hipPast > -0.05 || kneePast > 0.08;
+    const st = swaying ? (hipPast > 0.05 || kneePast > 0.15 ? 'fix' : 'watch') : hipShift > 0.3 ? 'watch' : 'good';
+    findings.push({
+      id: 'hip-sway', title: 'Hip and trail knee sway', value: `hips shifted ${pct(Math.max(0, hipShift))} of torso`, status: st, frame: 'top', priority: 2,
+      target: 'hips and trail knee stay inside your trail foot',
+      text: st === 'good'
+        ? 'Your hips turn instead of sliding, staying inside your trail foot at the top.'
+        : 'Your hips or trail knee slide outside your trail foot instead of turning. Sliding moves the low point of your swing and robs you of power.',
+      drill: st === 'good' ? null : 'Put an alignment stick or umbrella vertically just outside your trail foot. Make backswings without your hip touching it; feel the trail hip turn back, not slide sideways.',
+      overlays: [{ type: 'vline', pt: s.trailAnk, label: 'trail foot' }, { type: 'line', pts: [s.trailHip, s.trailKnee] }, { type: 'line', pts: [s.trailKnee, s.trailAnk] }],
+    });
+  }
+
+  // --- Posture (down-the-line)
+  if (view === 'dtl') {
+    const spine = (f) => {
+      const sh = mid(P(f, L.L_SH), P(f, L.R_SH)), hp = mid(P(f, L.L_HIP), P(f, L.R_HIP));
+      return deg(Math.atan2(Math.abs(sh[0] - hp[0]), hp[1] - sh[1]));
+    };
+    const sA = spine(fA), sT = spine(fT), loss = sA - sT;
+    Object.assign(metrics, { spineAddress: sA, spineTop: sT });
+    const st0 = rangeGrade(sA, [28, 48], [20, 55]);
+    findings.push({
+      id: 'setup-posture', title: 'Posture at address', value: `${r0(sA)}° forward tilt`, status: st0, frame: 'address', priority: 6,
+      target: 'about 30–45° of forward bend from the hips',
+      text: st0 === 'good'
+        ? 'You bend from the hips with an athletic forward tilt at address.'
+        : sA < 28
+          ? 'You stand quite upright at address. Bending more from the hips gives your arms room to swing and helps you turn on plane.'
+          : 'You are bent over a lot at address, which can make it hard to turn and stay in posture.',
+      drill: st0 === 'good' ? null : 'Hold a club against your spine (touching your head, upper back and tailbone) and hinge from the hips until the club head is over the ball.',
+      overlays: [{ type: 'spine' }, { type: 'vline', ptMid: [L.L_HIP, L.R_HIP], label: 'vertical' }],
+    });
+    const st = grade(loss, 5, 10, false);
+    findings.push({
+      id: 'spine-angle', title: 'Keeping your posture', value: loss > 0 ? `${r0(loss)}° more upright at top` : `${r0(-loss)}° more bent at top`, status: Math.abs(loss) <= 5 ? 'good' : Math.abs(loss) <= 10 ? 'watch' : 'fix', frame: 'compare', priority: 2,
+      target: 'spine angle within 5° of address',
+      text: Math.abs(loss) <= 5
+        ? 'You hold your forward tilt from address to the top, a key to a repeatable strike.'
+        : loss > 0
+          ? 'You stand up out of your address posture during the backswing. Losing your spine angle usually means thin or blocked shots.'
+          : 'You bend further over during the backswing, which often leads to a steep downswing and fat shots.',
+      drill: Math.abs(loss) <= 5 ? null : 'Set up with your backside lightly touching a chair or wall behind you, and keep it touching until you reach the top.',
+      overlays: [{ type: 'spine' }, { type: 'ghostSpine', from: 'address', label: 'address spine' }],
+    });
+
+    const dirBall = Math.sign(mid(P(fA, L.L_WR), P(fA, L.R_WR))[0] - mid(P(fA, L.L_HIP), P(fA, L.R_HIP))[0]) || 1;
+    const hipMove = ((mid(P(fT, L.L_HIP), P(fT, L.R_HIP))[0] - mid(P(fA, L.L_HIP), P(fA, L.R_HIP))[0]) * dirBall) / torso;
+    metrics.hipTowardBall = hipMove;
+    const he = grade(hipMove, 0.07, 0.14, false);
+    findings.push({
+      id: 'hip-depth', title: 'Hip depth (early extension)', value: hipMove > 0.02 ? `hips moved ${pct(hipMove)} of torso toward ball` : 'hips held depth', status: he, frame: 'compare', priority: 3,
+      target: 'hips stay back, not moving toward the ball',
+      text: he === 'good'
+        ? 'Your hips keep their depth, staying back as you turn.'
+        : 'Your hips move toward the ball during the backswing. This crowds your arms and often leads to pushes, hooks or shanks.',
+      drill: he === 'good' ? null : 'Set up with your backside touching a wall. As you turn back, keep your trail glute against the wall.',
+      overlays: [{ type: 'refV', from: 'address', ptMid: [L.L_HIP, L.R_HIP], label: 'address hip line' }],
+    });
+  }
+
+  // --- Trail knee
+  const kneeAng = (f) => (W(f, s.trailHip) ? angle3(W(f, s.trailHip), W(f, s.trailKnee), W(f, s.trailAnk)) : angle3(P(f, s.trailHip), P(f, s.trailKnee), P(f, s.trailAnk)));
+  const kA = kneeAng(fA), kT = kneeAng(fT);
+  Object.assign(metrics, { trailKneeAddress: kA, trailKneeTop: kT });
+  {
+    const straighten = kT - kA;
+    const st = straighten > 20 || kT > 172 ? 'fix' : straighten > 12 ? 'watch' : 'good';
+    findings.push({
+      id: 'trail-knee', title: 'Trail knee flex', value: `${r0(kA)}° at address → ${r0(kT)}° at top`, status: st, frame: 'compare', priority: 4,
+      target: 'keep most of your address knee flex',
+      text: st === 'good'
+        ? 'You keep flex in your trail knee, giving you a stable base to turn against.'
+        : 'Your trail leg straightens during the backswing. A little is fine, but locking it lets your hips over-rotate and you lose your posture.',
+      drill: st === 'good' ? null : 'Squeeze a ball or headcover between your knees while making backswings; keep the trail knee flexed and pointing slightly in.',
+      overlays: [{ type: 'angle', pts: [s.trailHip, s.trailKnee, s.trailAnk], label: `${r0(kT)}°`, status: st }],
+    });
+  }
+
+  // --- Tempo
+  const bsTime = fT.t - fA.t;
+  metrics.backswingTime = bsTime;
+  {
+    const st = rangeGrade(bsTime, [0.6, 1.2], [0.45, 1.5]);
+    findings.push({
+      id: 'tempo', title: 'Backswing tempo', value: `${bsTime.toFixed(2)} s`, status: st, frame: 'mid', priority: 7,
+      target: 'about 0.7–1.0 s for a full swing',
+      text: st === 'good'
+        ? 'Your backswing takes a smooth, unhurried amount of time.'
+        : bsTime < 0.6
+          ? 'Your backswing is quick. Rushing makes it hard to complete your turn and sequence the downswing.'
+          : 'Your backswing is slow. That is fine if it feels natural, but some golfers lose rhythm with a very slow takeaway.',
+      drill: st === 'good' ? null : 'Count "one-two" on the way back and "three" through impact (a 3-to-1 rhythm). A metronome app at about 70–80 bpm helps.',
+      overlays: [],
+      note: 'Timing depends on the video frame rate; slow-motion clips will read slower than real time.',
+    });
+  }
+
+  findings.sort((a, b) => order(a) - order(b));
+  return { view, phases, metrics, findings };
+}
+
+const statusRank = { fix: 0, watch: 1, good: 2, info: 3, unknown: 4 };
+function order(f) { return statusRank[f.status] * 100 + f.priority; }
+
+// Combine findings from several angles of the same swing into one summary.
+export function summarize(angleResults) {
+  const all = [];
+  for (const a of angleResults) for (const f of a.findings || []) all.push({ ...f, view: a.view, angleId: a.id });
+  all.sort((a, b) => order(a) - order(b));
+  const fixes = all.filter((f) => f.status === 'fix');
+  const watches = all.filter((f) => f.status === 'watch');
+  const goods = all.filter((f) => f.status === 'good');
+  const seen = new Set();
+  const uniq = (arr) => arr.filter((f) => (seen.has(f.id) ? false : (seen.add(f.id), true)));
+  const priorities = uniq([...fixes, ...watches]).slice(0, 3);
+  const strengths = uniq(goods).slice(0, 3);
+  const graded = fixes.length + watches.length + goods.length;
+  const score = graded ? Math.round((100 * (goods.length + 0.5 * watches.length)) / graded) : null;
+  let headline;
+  if (!graded) headline = 'No analysis yet.';
+  else if (!fixes.length && !watches.length) headline = 'Solid backswing: nothing major to fix in these angles.';
+  else headline = `Main focus: ${priorities[0].title.toLowerCase()}.`;
+  const hints = [];
+  if (angleResults.length && !angleResults.some((a) => a.view === 'face-on')) hints.push('Add a face-on video of this swing to measure shoulder turn, hip turn and sway.');
+  if (angleResults.length && !angleResults.some((a) => a.view === 'dtl')) hints.push('Add a down-the-line video of this swing to check your posture and hip depth.');
+  return { headline, priorities, strengths, score, hints, counts: { fix: fixes.length, watch: watches.length, good: goods.length } };
+}
