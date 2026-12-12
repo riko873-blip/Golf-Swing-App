@@ -58,16 +58,17 @@ function topbar(title, { back, right = '' } = {}) {
 // ---------- library
 async function viewLibrary() {
   const swings = await db.listSwings();
+  const mine = swings.filter((s) => !s.reference);
   const clubs = [...new Set(swings.map((s) => s.club).filter(Boolean))];
   app.innerHTML = `${topbar('My Swings', { right: `${syncBadge()}<a class="icon-btn" href="#/settings" aria-label="Settings">⚙︎</a>` })}
   <main>
-    ${swings.length ? dashboardHTML(swings, settings.goals || []) : `<a class="btn primary block" href="#/new">● Record a swing</a>
+    ${mine.length ? dashboardHTML(mine, settings.goals || []) : `<a class="btn primary block" href="#/new">● Record a swing</a>
     <div class="card empty">
       <h2>No swings yet</h2>
       <p>Record or upload a video of your swing. Add more than one angle of the same swing (face-on and down-the-line work best) for a fuller picture.</p>
       ${filmingTips()}
     </div>`}
-    ${patternsCard(swings)}
+    ${patternsCard(mine)}
     ${swings.length ? `<div class="list-head"><h2>All swings</h2><a class="btn small" href="#/new">＋ New</a></div>
     <div class="filters">
       <select id="fClub" aria-label="Club"><option value="">All clubs</option>${clubs.map((c) => `<option ${filters.club === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
@@ -85,7 +86,7 @@ async function viewLibrary() {
         <div class="meta">
           <div class="title">${esc(s.title)}</div>
           <div class="sub">${fmtDate(s.createdAt)}${s.club ? ` · ${esc(s.club)}` : ''} · ${s.angles?.length || 0} angle${s.angles?.length === 1 ? '' : 's'}</div>
-          <div class="headline">${s.outcome ? `<span class="chip ${OUTCOMES[s.outcome]?.good ? 'good' : 'bad'}">${esc(OUTCOMES[s.outcome]?.label || s.outcome)}</span> ` : ''}${esc(s.summary?.headline || 'Not analyzed')}</div>
+          <div class="headline">${s.reference ? '<span class="chip ref">★ Reference</span> ' : ''}${s.outcome ? `<span class="chip ${OUTCOMES[s.outcome]?.good ? 'good' : 'bad'}">${esc(OUTCOMES[s.outcome]?.label || s.outcome)}</span> ` : ''}${esc(s.summary?.headline || 'Not analyzed')}</div>
         </div>
         ${Number.isFinite(s.summary?.score) ? `<div class="score" style="--c:${scoreColor(s.summary.score)}">${s.summary.score}</div>` : ''}
       </a></li>`).join('') : (swings.length ? '<li class="muted small">No swings match these filters.</li>' : '');
@@ -125,15 +126,16 @@ async function viewCompare(params) {
   const all = analyzed(await db.listSwings());
   if (all.length < 2) { location.hash = '#/'; return; }
   const best = all.slice().sort((a, b) => b.summary.score - a.summary.score)[0];
-  const latest = all[0];
+  const latest = all.find((s) => !s.reference) || all[0];
   const B = all.find((s) => s.id === params.get('b')) || latest;
   const viewsOf = (sw) => new Set(sw.angles.filter((x) => !x.error).map((x) => x.view));
   const shares = (sw) => [...viewsOf(sw)].some((v) => viewsOf(B).has(v));
   // default A: your best-scoring swing filmed from the same angle as B
   const A = all.find((s) => s.id === params.get('a'))
+    || (!B.reference && all.find((s) => s.reference && s.id !== B.id && shares(s)))
     || all.filter((s) => s.id !== B.id && shares(s)).sort((a, b) => b.summary.score - a.summary.score)[0]
     || (best.id !== B.id ? best : all.find((s) => s.id !== B.id));
-  const opt = (sel) => all.map((s) => `<option value="${s.id}" ${s.id === sel.id ? 'selected' : ''}>${esc(s.title)} · ${fmtDate(s.createdAt)} · ${s.summary.score}${s.outcome ? ` · ${esc(OUTCOMES[s.outcome]?.label || '')}` : ''}</option>`).join('');
+  const opt = (sel) => all.map((s) => `<option value="${s.id}" ${s.id === sel.id ? 'selected' : ''}>${s.reference ? '★ ' : ''}${esc(s.title)} · ${fmtDate(s.createdAt)} · ${s.summary.score}${s.outcome ? ` · ${esc(OUTCOMES[s.outcome]?.label || '')}` : ''}</option>`).join('');
   const views = [...new Set(A.angles.filter((a) => !a.error).map((a) => a.view))].filter((v) => B.angles.some((b) => !b.error && b.view === v));
   const rowsFor = (view) => {
     const fa = A.angles.find((a) => a.view === view)?.findings || [], fb = B.angles.find((a) => a.view === view)?.findings || [];
@@ -153,8 +155,8 @@ async function viewCompare(params) {
     ${views.length ? views.map((v) => {
       const ka = A.angles.find((a) => a.view === v), kb = B.angles.find((a) => a.view === v);
       return `<section class="card"><h2>${esc(VIEWS[v])} view</h2>
-        <figure class="cmp"><figcaption><b>A</b> · ${esc(A.title)} (${A.summary.score})</figcaption><img data-key="${esc(ka.keyFramesKey || '')}" alt="Swing A key positions"></figure>
-        <figure class="cmp"><figcaption><b>B</b> · ${esc(B.title)} (${B.summary.score})</figcaption><img data-key="${esc(kb.keyFramesKey || '')}" alt="Swing B key positions"></figure>
+        <figure class="cmp"><figcaption><b>A</b> · ${A.reference ? '★ ' : ''}${esc(A.title)} (${A.summary.score})</figcaption><img data-key="${esc(ka.keyFramesKey || '')}" alt="Swing A key positions"></figure>
+        <figure class="cmp"><figcaption><b>B</b> · ${B.reference ? '★ ' : ''}${esc(B.title)} (${B.summary.score})</figcaption><img data-key="${esc(kb.keyFramesKey || '')}" alt="Swing B key positions"></figure>
         <table class="cmp-table"><thead><tr><th>Check</th><th>A</th><th>B</th></tr></thead><tbody>${rowsFor(v)}</tbody></table>
       </section>`;
     }).join('') : '<p class="card muted">These two swings have no camera angle in common. Pick swings filmed from the same angle.</p>'}
@@ -227,7 +229,8 @@ async function viewNew(existingId) {
         <label>Hand <select name="handed"><option value="right" ${settings.handed === 'right' ? 'selected' : ''}>Right-handed</option><option value="left" ${settings.handed === 'left' ? 'selected' : ''}>Left-handed</option></select></label>
       </div>
       <label>Shot result <select name="outcome">${outcomeOptions('')}</select></label>
-      <label>Notes <textarea name="notes" rows="2" placeholder="Ball flight, how it felt, what you're working on"></textarea></label>`}
+      <label>Notes <textarea name="notes" rows="2" placeholder="Ball flight, how it felt, what you're working on"></textarea></label>
+      <label class="check"><input type="checkbox" name="reference"> Reference swing: a pro or model swing to compare yours against (kept out of your stats)</label>`}
       <h3>Videos of this swing</h3>
       <p class="muted small">One video per camera angle. Each clip should show the swing from address to at least the top of the backswing.</p>
       <div id="angles"></div>
@@ -279,7 +282,7 @@ async function viewNew(existingId) {
     ev.target.querySelectorAll('input,select,textarea,button').forEach((e) => { e.disabled = true; });
     const swing = existing || {
       id: uid(), createdAt: Date.now(), title: fd.get('title') || 'Swing', club: fd.get('club'),
-      handed: fd.get('handed') || settings.handed, style: settings.style, outcome: fd.get('outcome') || '', notes: fd.get('notes') || '', angles: [],
+      handed: fd.get('handed') || settings.handed, style: settings.style, outcome: fd.get('outcome') || '', notes: fd.get('notes') || '', reference: !!fd.get('reference'), angles: [],
     };
     const prog = $('#progress');
     prog.innerHTML = `<div class="card"><h3>Analyzing…</h3><p class="muted small">This runs on your phone; keep this screen open. Roughly 10–40 seconds per video.</p><div id="bars"></div></div>`;
@@ -417,13 +420,21 @@ async function viewSwing(id) {
   if (!sw) { location.hash = '#/'; return; }
   const s = sw.summary || summarize(sw.angles);
   const good = sw.angles.filter((a) => !a.error);
+  let refLink = '';
+  if (!sw.reference && good.length) {
+    const views = new Set(good.map((a) => a.view));
+    const ref = (await db.listSwings()).find((x) => x.reference && x.summary && x.angles?.some((a) => !a.error && views.has(a.view)));
+    if (ref) refLink = `<a class="btn block" href="#/compare?a=${ref.id}&b=${sw.id}">★ Compare with ${esc(ref.title)}</a>`;
+  }
   app.innerHTML = `${topbar(sw.title, { back: '#/', right: `<button class="icon-btn" id="share" aria-label="Share report">⤴︎</button><button class="icon-btn" id="del" aria-label="Delete">🗑</button>` })}
   <main>
     <p class="muted">${fmtDate(sw.createdAt)}${sw.club ? ` · ${esc(sw.club)}` : ''} · ${sw.handed === 'left' ? 'Left' : 'Right'}-handed · coached for ${esc(STYLES[sw.style || 'lift-shift'])}</p>
     ${sw.notes ? `<p class="notes">${esc(sw.notes)}</p>` : ''}
     ${good.length ? '<button class="btn block" id="share2">⤴︎ Share report</button>' : ''}
-    <label class="outcome-pick">Shot result <select id="outcome">${outcomeOptions(sw.outcome)}</select></label>
-    ${outcomeCard(sw)}
+    ${sw.reference ? '<p class="card ref-note">★ This is a <b>reference swing</b>. It is kept out of your stats and is the default model in Compare.</p>' : `<label class="outcome-pick">Shot result <select id="outcome">${outcomeOptions(sw.outcome)}</select></label>
+    ${outcomeCard(sw)}`}
+    ${refLink}
+    <label class="check"><input type="checkbox" id="isRef" ${sw.reference ? 'checked' : ''}> Use as a reference swing</label>
     <section class="card summary">
       <div class="sum-head">
         ${Number.isFinite(s.score) ? `<div class="score big" style="--c:${scoreColor(s.score)}">${s.score}</div>` : ''}
@@ -457,6 +468,7 @@ async function viewSwing(id) {
     } catch (e) { console.error(e); alertMsg(`Could not build the report: ${e.message}`); }
     btns.forEach((x) => { x.disabled = false; });
   });
+  $('#isRef')?.addEventListener('change', async (e) => { sw.reference = e.target.checked; await db.putSwing(sw); route(); });
   $('#outcome')?.addEventListener('change', async (e) => { sw.outcome = e.target.value; await db.putSwing(sw); route(); });
   $('#del')?.addEventListener('click', async () => {
     if (!confirm(`Delete "${sw.title}" and all its videos and images?`)) return;

@@ -137,3 +137,8 @@ table.mini td, .cmp-table td, .cmp-table th { border-top: 1px solid var(--line);
 .filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
 .filters select { margin: 0; padding: 8px; font-size: 14px; }
 figure.cmp { margin: 8px 0; } figure.cmp img { width: 100%; border-radius: 10px; background: #000; } figure.cmp figcaption { font-size: .85rem; margin-bottom: 4px; }
+
+.chip.ref { background: rgba(250,204,21,.15); color: #facc15; }
+.ref-note { border-left: 3px solid #facc15; }
+label.check { display: flex; gap: 8px; align-items: flex-start; font-size: .9rem; margin: 8px 0; }
+label.check input { width: auto; margin-top: 3px; }
