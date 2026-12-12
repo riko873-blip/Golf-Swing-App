@@ -211,7 +211,9 @@ export function analyzeSwing(rawFrames, opts) {
     : angle3(P(fT, s.leadSh), P(fT, s.leadEl), P(fT, s.leadWr));
   metrics.leadArm = leadArm;
   {
-    const st = grade(leadArm, 155, 140);
+    // face-on, the lead arm is squeezed across the chest at the top and partly
+    // hidden, so the elbow reading is less reliable: use looser limits there
+    const st = view === 'face-on' ? grade(leadArm, 150, 130) : grade(leadArm, 155, 140);
     findings.push({
       id: 'lead-arm', title: 'Lead arm at the top', value: `${r0(leadArm)}°`, status: st, frame: 'top', priority: 3,
       target: '155° or straighter',
@@ -275,12 +277,14 @@ export function analyzeSwing(rawFrames, opts) {
     const lift = (shT[1] - handsT[1]) / torso; // + = hands above shoulders
     const elev = W(fT, s.leadSh) ? angle3(W(fT, s.leadHip), W(fT, s.leadSh), W(fT, s.leadWr)) : NaN;
     Object.assign(metrics, { handLift: lift, leadArmElevation: elev });
-    const st = LS ? grade(lift, 0.3, 0.1) : grade(lift, 0.15, -0.05);
+    const worse = (a, b) => (['fix', 'watch', 'good'].find((x) => x === a || x === b) || a);
+    let st = LS ? grade(lift, 0.3, 0.1) : grade(lift, 0.15, -0.05);
+    if (LS && Number.isFinite(elev)) st = worse(st, grade(elev, 80, 65));
     findings.push({
       id: 'arm-lift', title: LS ? 'The lift: hands at the top' : 'Hand height at the top',
       value: `${lift >= 0 ? 'above' : 'below'} shoulders by ${pct(Math.abs(lift))} of torso${Number.isFinite(elev) ? `, lead arm raised ${r0(elev)}°` : ''}`,
       status: st, frame: 'top', priority: LS ? 1 : 6,
-      target: LS ? 'hands well above the trail shoulder (30%+ of torso), lead arm raised about 90°' : 'hands at or above shoulder height',
+      target: LS ? 'hands well above the trail shoulder (30%+ of torso) and the lead arm lifted about 90° from the torso' : 'hands at or above shoulder height',
       text: st === 'good'
         ? (LS ? 'You lift your arms well: your hands finish high above your trail shoulder, giving you a tall, wide backswing with plenty of room to drop the club into the slot.' : 'Your hands reach a full height at the top.')
         : LS
@@ -323,16 +327,23 @@ export function analyzeSwing(rawFrames, opts) {
   }
   {
     const vert = headDy; // + = dropped (moved down), - = rose
-    const st = grade(Math.abs(vert), 0.08, 0.15, false);
+    const rise = -vert;
+    // Lift and shift: feeling taller/lighter going back is intended (it makes room
+    // to squat in transition); dipping down is the fault.
+    const st = LS
+      ? (rise >= 0 ? (rise <= 0.15 ? 'good' : rise <= 0.25 ? 'watch' : 'fix') : (vert <= 0.06 ? 'good' : vert <= 0.12 ? 'watch' : 'fix'))
+      : grade(Math.abs(vert), 0.08, 0.15, false);
     findings.push({
-      id: 'head-height', title: 'Head height', value: Math.abs(vert) < 0.03 ? 'steady' : `${vert > 0 ? 'dropped' : 'rose'} ${pct(Math.abs(vert))} of torso`, status: st, frame: 'compare', priority: 5,
-      target: 'within ~8% of your torso length',
+      id: 'head-height', title: LS ? 'Height in the backswing' : 'Head height', value: Math.abs(vert) < 0.03 ? 'steady' : `${vert > 0 ? 'dropped' : 'rose'} ${pct(Math.abs(vert))} of torso`, status: st, frame: 'compare', priority: LS ? 3 : 5,
+      target: LS ? 'stay level or get a little taller (up to ~15% of torso); do not dip' : 'within ~8% of your torso length',
       text: st === 'good'
-        ? 'Your head height stays level from address to the top.'
+        ? (LS && rise > 0.03 ? 'You get a little taller as you lift and shift, which leaves room to squat into the ground in transition.' : 'Your head height stays level from address to the top.')
         : vert > 0
-          ? 'Your head dips during the backswing, usually from extra knee bend or a tilting spine. Expect fat shots if you have to stand back up through impact.'
-          : 'Your head rises during the backswing, a sign you are standing up out of your posture. That often leads to thin or topped shots.',
-      drill: st === 'good' ? null : 'Rehearse backswings in front of a mirror with a strip of tape at the top of your head; keep it within the tape line until the top.',
+          ? (LS ? 'You sink down during the backswing. Dipping uses up the squat you need in transition, so you tend to stand up (early extend) through impact.' : 'Your head dips during the backswing, usually from extra knee bend or a tilting spine. Expect fat shots if you have to stand back up through impact.')
+          : (LS ? 'You rise a lot during the backswing. Some height is the idea, but this much is hard to get back down from in time, so strikes get thin.' : 'Your head rises during the backswing, a sign you are standing up out of your posture. That often leads to thin or topped shots.'),
+      drill: st === 'good' ? null : vert > 0
+        ? 'Rehearse backswings feeling "tall and light" in your trail leg, as if your belt buckle rises an inch, then squat slightly to start down.'
+        : 'Rehearse backswings in front of a mirror with a strip of tape at the top of your head; let it rise only a little above the tape at the top.',
       overlays: [{ type: 'refH', from: 'address', pt: L.NOSE, label: 'address head height' }, { type: 'point', pt: L.NOSE }],
     });
   }
@@ -414,16 +425,17 @@ export function analyzeSwing(rawFrames, opts) {
       drill: st0 === 'good' ? null : 'Hold a club against your spine (touching your head, upper back and tailbone) and hinge from the hips until the club head is over the ball.',
       overlays: [{ type: 'spine' }, { type: 'vline', ptMid: [L.L_HIP, L.R_HIP], label: 'vertical' }],
     });
-    const st = grade(loss, 5, 10, false);
+    const okUp = LS ? 8 : 5, watchUp = LS ? 13 : 10;
+    const postureSt = loss >= 0 ? (loss <= okUp ? 'good' : loss <= watchUp ? 'watch' : 'fix') : (-loss <= 5 ? 'good' : -loss <= 10 ? 'watch' : 'fix');
     findings.push({
-      id: 'spine-angle', title: 'Keeping your posture', value: loss > 0 ? `${r0(loss)}° more upright at top` : `${r0(-loss)}° more bent at top`, status: Math.abs(loss) <= 5 ? 'good' : Math.abs(loss) <= 10 ? 'watch' : 'fix', frame: 'compare', priority: 2,
-      target: 'spine angle within 5° of address',
-      text: Math.abs(loss) <= 5
+      id: 'spine-angle', title: 'Keeping your posture', value: loss > 0 ? `${r0(loss)}° more upright at top` : `${r0(-loss)}° more bent at top`, status: postureSt, frame: 'compare', priority: 2,
+      target: LS ? 'within about 8° of address (a little taller is fine)' : 'spine angle within 5° of address',
+      text: postureSt === 'good'
         ? 'You hold your forward tilt from address to the top, a key to a repeatable strike.'
         : loss > 0
           ? 'You stand up out of your address posture during the backswing. Losing your spine angle usually means thin or blocked shots.'
           : 'You bend further over during the backswing, which often leads to a steep downswing and fat shots.',
-      drill: Math.abs(loss) <= 5 ? null : 'Set up with your backside lightly touching a chair or wall behind you, and keep it touching until you reach the top.',
+      drill: postureSt === 'good' ? null : 'Set up with your backside lightly touching a chair or wall behind you, and keep it touching until you reach the top.',
       overlays: [{ type: 'spine' }, { type: 'ghostSpine', from: 'address', label: 'address spine' }],
     });
 
@@ -432,7 +444,7 @@ export function analyzeSwing(rawFrames, opts) {
     metrics.hipTowardBall = hipMove;
     const he = grade(hipMove, 0.07, 0.14, false);
     findings.push({
-      id: 'hip-depth', title: 'Hip depth (early extension)', value: hipMove > 0.02 ? `hips moved ${pct(hipMove)} of torso toward ball` : 'hips held depth', status: he, frame: 'compare', priority: 3,
+      id: 'hip-depth', title: 'Hip depth (early extension)', value: hipMove > 0.02 ? `hips moved ${pct(hipMove)} of torso toward ball` : 'hips held depth', status: he, frame: 'compare', priority: LS ? 1 : 3,
       target: 'hips stay back, not moving toward the ball',
       text: he === 'good'
         ? 'Your hips keep their depth, staying back as you turn.'
