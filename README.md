@@ -7,7 +7,7 @@ A mobile web app for analyzing your golf backswing from video.
 - **Automatic key frames**: address, halfway back, and top of the backswing. Adjust them by hand if needed.
 - **Written coaching feedback with photo evidence**: each finding has an annotated still (angles, reference lines, address-vs-top comparisons), a target, and a drill.
 - **Preview and trim** each clip before analysis.
-- **Coaching styles**: *Lift and shift* (default, tuned toward the ideas of Chris Mayson, Craig Hanson and Dr. Rob Neal: arms lift high, weight shifts into the trail side, getting a little taller going back is fine, dipping and early extension are flagged, head may drift back, lead heel may lift) or *Classic* (centered turn).
+- **Coaching styles**: *Chris Mayson* (default, from his lessons with Jerome Rufin: short and wide backswing, lead arm stretched, hips stable with no sway, head and spine steady, arms don't lift; "wide, press, pivot"), *Lift and shift* ( tuned toward the ideas of Chris Mayson, Craig Hanson and Dr. Rob Neal: arms lift high, weight shifts into the trail side, getting a little taller going back is fine, dipping and early extension are flagged, head may drift back, lead heel may lift) or *Classic* (centered turn).
 - **Shot results**: tag each swing (good shot, slice, hook, push, pull, shank, fat, thin, pop-up). The app links that miss to the faults found in the swing and, after a few tagged swings, shows which faults go with your bad shots.
 - **Swing library** stored on the device (IndexedDB), with backup export/import, and optional **sync through your own home server** so phone and computer share one library.
 - Installable as a home-screen app (PWA) and works offline after the first load.

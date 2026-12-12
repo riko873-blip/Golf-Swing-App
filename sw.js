@@ -1,5 +1,5 @@
 // Offline cache: app shell + pose model. Bump VERSION on every release.
-const VERSION = 'v6';
+const VERSION = 'v7';
 const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/analysis.js', 'js/render.js', 'js/pose.js', 'js/sync.js', 'js/outcomes.js', 'js/report.js', 'js/home.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 const HEAVY = ['vendor/mediapipe/vision_bundle.mjs', 'vendor/mediapipe/wasm/vision_wasm_internal.js', 'vendor/mediapipe/wasm/vision_wasm_internal.wasm', 'models/pose_landmarker_full.task'];
 

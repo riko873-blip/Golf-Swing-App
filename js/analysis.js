@@ -9,7 +9,9 @@ export const L = {
   L_HIP: 23, R_HIP: 24, L_KNEE: 25, R_KNEE: 26, L_ANK: 27, R_ANK: 28,
 };
 
+export const DEFAULT_STYLE = 'mayson';
 export const STYLES = {
+  mayson: 'Chris Mayson (wide, press, pivot)',
   'lift-shift': 'Lift and shift',
   classic: 'Classic (centered turn)',
 };
@@ -190,7 +192,7 @@ export function cleanFrames(frames, w, h) {
 }
 
 export function analyzeSwing(rawFrames, opts) {
-  const { width: w, height: h, handed = 'right', style = 'lift-shift' } = opts;
+  const { width: w, height: h, handed = 'right', style = DEFAULT_STYLE } = opts;
   const LS = style === 'lift-shift';
   const frames = cleanFrames(rawFrames, w, h);
   const phases = opts.phases || detectPhases(frames, w, h);
@@ -357,7 +359,7 @@ export function analyzeSwing(rawFrames, opts) {
     const hipPast = ((hipT[0] - trailAnkT[0]) * trailDir) / torso; // >0 = hips outside trail foot
     const kneePast = ((trailKneeT[0] - trailAnkT[0]) * trailDir) / torso;
     const hipShift = ((hipT[0] - mid(P(fA, L.L_HIP), P(fA, L.R_HIP))[0]) * trailDir) / torso;
-    Object.assign(metrics, { hipShift, kneePast });
+    Object.assign(metrics, { hipShift, kneePast, hipPast });
     const swaying = hipPast > -0.05 || kneePast > 0.08;
     const stance = Math.abs(P(fA, s.trailAnk)[0] - P(fA, s.leadAnk)[0]) || torso;
     const shift = ((hipT[0] - mid(P(fA, L.L_HIP), P(fA, L.R_HIP))[0]) * trailDir) / stance; // fraction of stance width
@@ -496,8 +498,100 @@ export function analyzeSwing(rawFrames, opts) {
     });
   }
 
+  if (style === 'mayson') applyMayson(findings, metrics, view);
   findings.sort((a, b) => order(a) - order(b));
   return { view, phases, metrics, findings };
+}
+
+// Chris Mayson's model (from his lessons with Jerome Rufin): a short, wide
+// backswing with the lead arm stretched on a big circle, the body turning
+// around a stable center (no sway, head and spine angle steady), arms that do
+// not lift or pick the club up, and the push into the lead foot saved for the
+// start of the downswing ("wide, press, pivot"). Wording is our own paraphrase.
+function applyMayson(findings, m, view) {
+  const by = (id) => findings.find((f) => f.id === id);
+  const set = (f, patch) => f && Object.assign(f, patch);
+
+  const arm = by('lead-arm');
+  if (arm) {
+    const st = view === 'face-on' ? grade(m.leadArm, 150, 130) : grade(m.leadArm, 155, 140);
+    set(arm, {
+      title: 'Width: lead arm stretched', status: st, priority: 1,
+      target: 'lead arm long, hands on a big circle away from your chest',
+      text: st === 'good'
+        ? 'Your lead arm stays stretched on a wide circle, the width that lets your body pull the club to the top.'
+        : 'Your lead arm folds at the top, so the swing gets narrow. Width is the first thing to fix: a wide, stretched lead arm lets the body wind up instead of the hands taking over.',
+      drill: st === 'good' ? null : '"Wide and stop": swing back keeping the hands as far from your chest as you can, and stop the moment your turn stops. Feel a stretch across the back of your lead shoulder, never a collapse.',
+    });
+  }
+
+  const lift = by('arm-lift');
+  if (lift) {
+    const v = m.handLift, e = m.leadArmElevation;
+    let st = v <= 0.45 ? 'good' : v <= 0.6 ? 'watch' : 'fix';
+    if (Number.isFinite(e) && e > 115 && st === 'good') st = 'watch';
+    set(lift, {
+      title: 'Arm height (short and wide)', status: st, priority: 2,
+      target: 'hands not far above your shoulders; the swing gets its length from width and turn, not from lifting',
+      text: st === 'good'
+        ? 'Your arms stay in front of you without lifting, keeping the backswing short and wide.'
+        : 'Your arms lift (pick the club up) at the top. Lifting kills the width, steepens the club and makes the strike inconsistent.',
+      drill: st === 'good' ? null : 'Rehearse to the top with the lead arm only reaching about 9 o\'clock, the trail arm folding in front of you. Let the turn, not the arms, take it there.',
+      overlays: lift.overlays.filter((o) => o.type !== 'angle'),
+    });
+  }
+
+  const sway = by('head-sway');
+  if (sway) {
+    const lat = Math.abs(m.headDx);
+    const st = sway.status === 'fix' || lat > 0.2 ? 'fix' : lat > 0.1 ? 'watch' : 'good';
+    set(sway, {
+      status: st, title: 'Head centered', priority: 2,
+      target: 'head stays centered (within ~10% of your torso)',
+      text: st === 'good' ? 'Your head stays centered while you turn, a stable axis to swing around.' : 'Your head moves off its spot as you go back. Picture a nail running through your head down your spine: turn around it rather than drifting.',
+      drill: st === 'good' ? null : 'Feet together, club across your shoulders: turn back and through slowly, keeping your head over the same spot on the floor.',
+    });
+  }
+
+  const ht = by('head-height');
+  if (ht) {
+    const d = m.headDy;
+    const st = d > 0 ? (d <= 0.06 ? 'good' : d <= 0.12 ? 'watch' : 'fix') : (-d <= 0.1 ? 'good' : -d <= 0.18 ? 'watch' : 'fix');
+    set(ht, {
+      status: st, title: 'Head and spine level', priority: 3,
+      target: 'no dipping down/forward or standing up',
+      text: st === 'good' ? 'You keep your head height and spine inclination as you turn.' : d > 0
+        ? 'Your head and spine move down (and often forward) in the backswing. That sends the club across the line and makes you stall through impact.'
+        : 'You stand up in the backswing, changing your spine inclination.',
+      drill: st === 'good' ? null : 'Set up, hinge to your posture and do slow turns to the top keeping the same spine inclination; stop when your trail hip and lead shoulder stop.',
+    });
+  }
+
+  const hips = by('hip-sway') || by('weight-shift');
+  if (hips && view === 'face-on') {
+    const shift = Math.max(0, m.hipShift ?? 0), past = m.hipPast ?? -1, knee = m.kneePast ?? 0;
+    const st = past > 0 || knee > 0.15 || shift > 0.25 ? 'fix' : past > -0.05 || knee > 0.08 || shift > 0.15 ? 'watch' : 'good';
+    set(hips, {
+      id: 'hip-sway', title: 'Stable hips (no sway)', status: st, priority: 1,
+      value: `hips slid ${Math.round(shift * 100)}% of torso`,
+      target: 'hips turn in place; no slide toward the trail foot',
+      text: st === 'good' ? 'Your hips turn around your center without sliding, so you can push straight into the lead foot to start down.' : 'Your pelvis slides (sways) toward your trail side instead of turning. Swaying moves the bottom of the swing and makes you stall coming down.',
+      drill: st === 'good' ? null : 'Lay a club on the mat just behind your trail foot and keep it there as reference: turn back without your trail hip moving outside that foot, then "press" into the lead foot and rotate.',
+    });
+  }
+  const heel = findings.findIndex((f) => f.id === 'lead-heel');
+  if (heel >= 0) findings.splice(heel, 1);
+
+  const tempo = by('tempo');
+  if (tempo) {
+    const t = m.backswingTime;
+    const st = t >= 0.75 && t <= 1.4 ? 'good' : t >= 0.6 && t <= 1.7 ? 'watch' : 'fix';
+    set(tempo, {
+      status: st, target: 'an unhurried turn to the top (about 0.75–1.4 s)',
+      text: st === 'good' ? 'Your backswing is an unhurried turn to the top.' : t < 0.75 ? 'Your backswing is rushed, so the arms run off on their own. Make a slow turn to the top and let the body take the club there.' : 'Your backswing is very slow; keep it smooth but let it flow.',
+      drill: st === 'good' ? null : 'Slow turn to the top, pause, then "press" into the lead foot and rotate. Hit five balls this way before speeding up.',
+    });
+  }
 }
 
 const statusRank = { fix: 0, watch: 1, good: 2, info: 3, unknown: 4 };

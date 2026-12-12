@@ -14,7 +14,7 @@ const urls = new Set();
 const objURL = (b) => { const u = URL.createObjectURL(b); urls.add(u); return u; };
 const fmtDate = (t) => new Date(t).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 
-let settings = { handed: 'right', keepVideos: true, style: 'lift-shift', goals: [] };
+let settings = { handed: 'right', keepVideos: true, style: 'mayson', goals: [] };
 const filters = { club: '', outcome: '', days: 0 };
 let pose = null; // lazily imported so the library opens instantly
 const getPose = () => (pose ||= import('./pose.js'));
@@ -22,6 +22,8 @@ const getPose = () => (pose ||= import('./pose.js'));
 async function loadSettings() {
   const s = await db.getSetting('settings');
   if (s) settings = { ...settings, ...s };
+  // one-time switch to the Chris Mayson style (Erik's chosen coach)
+  if (!settings.styleV2) { settings.style = 'mayson'; settings.styleV2 = true; await db.setSetting('settings', settings); }
 }
 
 // ---------- routing
@@ -570,7 +572,7 @@ async function viewSettings() {
     <section class="card">
       <label>I swing <select id="handed"><option value="right">Right-handed</option><option value="left">Left-handed</option></select></label>
       <label>Coaching style <select id="style">${Object.entries(STYLES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
-      <p class="muted small">Lift and shift: arms lift high, weight shifts into your trail side, head may drift back, lead heel can come up. Classic: a centered turn with a steady head.</p>
+      <p class="muted small">Chris Mayson: a short, wide backswing with the lead arm stretched, hips stable (no sway), head and spine steady, no lifting the arms; push into the lead foot to start down. Lift and shift: arms lift high and weight shifts into the trail side. Classic: a centered turn with a steady head.</p>
       <label class="check"><input type="checkbox" id="keep"> Keep original videos (lets you re-check key frames later; uses more space)</label>
     </section>
     <section class="card">

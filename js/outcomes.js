@@ -46,7 +46,7 @@ const LINKS = [
   { id: 'weight-shift', when: /toward target/, outcomes: ['slice', 'pull', 'fat', 'popup'], why: 'Moving toward the target in the backswing (a reverse pivot) makes the downswing steep and over the top.' },
   { id: 'weight-shift', when: /back/, outcomes: ['fat', 'push', 'hook', 'thin'], why: 'Without a proper shift (or with a slide past your trail foot) the low point of the swing moves and the strike gets inconsistent.' },
   { id: 'hip-sway', outcomes: ['fat', 'push', 'hook', 'thin'], why: 'Sliding the hips past your trail foot moves the low point back and leaves the club behind you.' },
-  { id: 'arm-lift', outcomes: ['slice', 'pull', 'hook'], why: 'Low hands at the top mean the arms swing around the body, which tends to throw the club over the top (or get it too far inside).' },
+  { id: 'arm-lift', outcomes: ['slice', 'pull', 'hook'], why: 'Hands at the wrong height at the top (lifted and steep, or low and around the body) put the club off plane, so you have to reroute it coming down.' },
   { id: 'lead-arm', outcomes: ['slice', 'thin', 'fat'], why: 'A collapsing lead arm narrows the arc, so the clubface and low point are hard to control.' },
   { id: 'spine-angle', when: /upright/, outcomes: ['thin', 'shank', 'push', 'slice'], why: 'Standing up out of posture lifts the club and pushes your hands out toward the ball.' },
   { id: 'spine-angle', when: /bent/, outcomes: ['fat', 'popup', 'pull'], why: 'Bending over more in the backswing makes the downswing steep.' },
