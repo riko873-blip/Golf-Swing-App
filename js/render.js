@@ -159,14 +159,14 @@ export function renderFinding(finding, imgs, frames, w, h, panelH = 720) {
     drawSkeleton(ctx, frames[k], map, s);
     drawOverlays(ctx, finding.overlays || [], frames[k], frames.address, map, s, { x: dx, y: 0, w: pw, h: panelH });
     ctx.restore();
-    caption(ctx, k === 'address' ? 'ADDRESS' : k === 'top' ? 'TOP' : 'MID-BACKSWING', dx + 10 * s, 10 * s, 18 * s);
+    caption(ctx, { address: 'ADDRESS', top: 'TOP', finish: 'FINISH' }[k] || 'MID-BACKSWING', dx + 10 * s, 10 * s, 18 * s);
   });
   return c;
 }
 
 // Overview strip: address, mid, top with skeletons.
 export function renderKeyFrames(imgs, frames, w, h, panelH = 600) {
-  const keys = ['address', 'mid', 'top'].filter((k) => imgs[k] && frames[k] && frames[k].lm);
+  const keys = ['address', 'mid', 'top', 'finish'].filter((k) => imgs[k] && frames[k] && frames[k].lm);
   if (!keys.length) return null;
   {
     const box = cropBox(keys.map((k) => frames[k]), w, h);
@@ -179,7 +179,7 @@ export function renderKeyFrames(imgs, frames, w, h, panelH = 600) {
       const img = imgs[k], sx = img.width / w, sy = img.height / h, dx = i * (pw + gap);
       panel(ctx, img, { x: box.x * sx, y: box.y * sy, w: box.w * sx, h: box.h * sy }, dx, 0, pw, panelH);
       drawSkeleton(ctx, frames[k], mapper(box, dx, 0, pw, panelH, w, h), s, COLORS.accent);
-      caption(ctx, k === 'address' ? 'ADDRESS' : k === 'top' ? 'TOP' : 'HALFWAY BACK', dx + 10 * s, 10 * s, 18 * s);
+      caption(ctx, { address: 'ADDRESS', top: 'TOP', finish: 'FINISH' }[k] || 'HALFWAY BACK', dx + 10 * s, 10 * s, 18 * s);
     });
     return c;
   }

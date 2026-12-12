@@ -348,7 +348,7 @@ function setupTrim(box, file, r) {
 async function captureKeyImages(video, frames, phases) {
   const { seek, grab } = await getPose();
   const imgs = {}, fr = {};
-  for (const k of ['address', 'mid', 'top']) {
+  for (const k of ['address', 'mid', 'top', 'finish']) {
     const idx = phases[k];
     if (idx == null || idx < 0 || !frames[idx]) continue;
     await seek(video, frames[idx].t);
@@ -405,7 +405,7 @@ async function processAngle(swing, angle, file, set, customPhases) {
   }
   Object.assign(angle, {
     view: res.view, phases: res.phases, metrics: res.metrics,
-    times: { address: frames[res.phases.address]?.t, mid: frames[res.phases.mid]?.t, top: frames[res.phases.top]?.t },
+    times: { address: frames[res.phases.address]?.t, mid: frames[res.phases.mid]?.t, top: frames[res.phases.top]?.t, finish: res.phases.finish > 0 ? frames[res.phases.finish]?.t : null },
     findings: res.findings,
   });
   URL.revokeObjectURL(video.src);

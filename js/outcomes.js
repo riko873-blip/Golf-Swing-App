@@ -26,7 +26,7 @@ export const OUTCOMES = {
   },
   fat: {
     label: 'Fat / chunk', what: 'club hits the ground before the ball',
-    fix: 'Get your weight onto your lead side by impact; a towel a few inches behind the ball is a good check.',
+    fix: 'Get your weight onto your lead side by impact; a towel a few inches behind the ball is a good check. Chris Mayson\'s two-towel drill: one towel behind the ball and one ahead of it; clipping the back towel means you never got into your lead side, clipping the front one means you came in steep.',
   },
   thin: {
     label: 'Thin / topped', what: 'club catches the ball low on the face or on top',

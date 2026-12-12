@@ -147,7 +147,35 @@ export function detectPhases(frames, w, h) {
 
   const risen = sy[low] - sy[top];
   const confidence = Math.max(0, Math.min(1, (risen / torso - 0.5) / 1.0)) * (nValid / frames.length);
-  return { address, top, mid: midIdx, torso, confidence };
+  // Finish: after the top, hands drop to impact (lowest point), then rise again
+  // and come to rest. Only present if the clip runs past the swing.
+  let impact = -1, finish = -1, held = 0;
+  for (let i = top + 1; i < sy.length; i++) {
+    if (!valid[i]) continue;
+    if (impact < 0 || sy[i] > sy[impact]) impact = i;
+    if (frames[i].t - frames[top].t > 1.2) break;
+  }
+  if (impact > top && sy[impact] - sy[top] > 0.8 * torso) {
+    // Finish = the longest stretch after impact where the hands stay up and the
+    // body (hips and head) stays put. Measuring the body rather than the hands
+    // lets the club and arms relax without counting as "coming out of it".
+    const body = (f) => [(f.lm[L.L_HIP][0] + f.lm[L.R_HIP][0]) / 2 * w, hipY(f), f.lm[L.NOSE][0] * w, f.lm[L.NOSE][1] * h];
+    const up = (i) => valid[i] && sy[i] < shy[i] + 0.3 * torso;
+    for (let i = impact + 2; i < sy.length; i++) {
+      if (!up(i)) continue;
+      const b0 = body(frames[i]);
+      let j = i;
+      for (let k = i + 1; k < frames.length; k++) {
+        if (!valid[k]) continue;
+        const b = body(frames[k]);
+        if (Math.hypot(b[0] - b0[0], b[1] - b0[1]) / torso > 0.15 || Math.hypot(b[2] - b0[2], b[3] - b0[3]) / torso > 0.2 || !up(k)) break;
+        j = k;
+      }
+      const dur = frames[j].t - frames[i].t;
+      if (finish < 0 || dur > held + 0.05) { finish = i; held = dur; }
+    }
+  }
+  return { address, top, mid: midIdx, torso, confidence, impact: impact > top ? impact : -1, finish, finishHeld: held, clipEnd: frames[frames.length - 1].t };
 }
 
 export function detectView(frame, w, h) {
@@ -479,6 +507,58 @@ export function analyzeSwing(rawFrames, opts) {
     });
   }
 
+  // --- Head between the knees at the top (face-on)
+  if (view === 'face-on') {
+    const kx = [P(fT, L.L_KNEE)[0], P(fT, L.R_KNEE)[0]];
+    const nx = P(fT, L.NOSE)[0], lo = Math.min(...kx), hi = Math.max(...kx);
+    metrics.headOutsideKnees = nx < lo ? (lo - nx) / torso : nx > hi ? (nx - hi) / torso : 0;
+  }
+
+  // --- Finish (only when the clip includes it)
+  const fF = phases.finish > 0 ? frames[phases.finish] : null;
+  if (fF && fF.lm) {
+    const held = phases.finishHeld;
+    const tail = phases.clipEnd - fF.t;
+    metrics.finishHeld = held;
+    if (tail >= 0.6) {
+      const st = held >= 1.5 || held >= tail - 0.1 ? 'good' : held >= 0.6 ? 'watch' : 'fix';
+      findings.push({
+        id: 'finish-hold', title: 'Balanced, held finish', value: `held ${held.toFixed(1)} s`, status: st, frame: 'finish', priority: 4,
+        target: 'hold your finish, balanced, for a few seconds',
+        text: st === 'good' ? 'You hold a balanced finish, a sign you swung within yourself and stayed in control.' : 'You come out of your finish quickly. If you cannot hold it, you were probably out of balance or rushed from the top.',
+        drill: st === 'good' ? null : 'Hit balls at 80% speed and hold every finish for a slow count of five before moving. Speed up only when you can hold it.',
+        overlays: [{ type: 'spine' }],
+      });
+    }
+    if (view === 'face-on') {
+      const trailDir = Math.sign(P(fA, s.trailAnk)[0] - P(fA, s.leadAnk)[0]) || 1;
+      const stance = Math.abs(P(fA, s.trailAnk)[0] - P(fA, s.leadAnk)[0]) || torso;
+      const hipF = mid(P(fF, L.L_HIP), P(fF, L.R_HIP));
+      const fromLead = ((hipF[0] - P(fF, s.leadAnk)[0]) * trailDir) / stance; // 0 = over lead foot, 1 = over trail foot
+      metrics.finishHipFromLead = fromLead;
+      const st = fromLead <= 0.25 ? 'good' : fromLead <= 0.45 ? 'watch' : 'fix';
+      findings.push({
+        id: 'finish-weight', title: 'Weight on your lead side at the finish', value: `hips ${Math.round((1 - Math.min(1, Math.max(0, fromLead))) * 100)}% of the way to your lead foot`, status: st, frame: 'finish', priority: 3,
+        target: 'hips stacked over your lead foot at the finish',
+        text: st === 'good' ? 'You finish with your hips over your lead foot: you pushed into it and rotated through.' : 'You finish with weight hanging back on your trail side, so you are not getting into your lead foot through the ball (often fat or thin strikes).',
+        drill: st === 'good' ? null : 'From the top, feel a push down and toward the target into your lead foot, then rotate around your lead hip until your trail foot is up on its toe.',
+        overlays: [{ type: 'vline', pt: s.leadAnk, label: 'lead foot' }, { type: 'point', ptMid: [L.L_HIP, L.R_HIP] }],
+      });
+    } else if (view === 'dtl') {
+      const sh = mid(P(fF, L.L_SH), P(fF, L.R_SH)), hp = mid(P(fF, L.L_HIP), P(fF, L.R_HIP));
+      const tilt = deg(Math.atan2(Math.abs(sh[0] - hp[0]), hp[1] - sh[1]));
+      metrics.finishTilt = tilt;
+      const st = tilt <= 20 ? 'good' : tilt <= 30 ? 'watch' : 'fix';
+      findings.push({
+        id: 'finish-tall', title: 'Tall finish', value: `${r0(tilt)}° from vertical`, status: st, frame: 'finish', priority: 5,
+        target: 'chest up, body extended and tall at the finish',
+        text: st === 'good' ? 'You finish tall and extended with your chest up.' : 'You stay bent over at the finish, often because the chest stays down and the hips hang back instead of rotating through.',
+        drill: st === 'good' ? null : 'Rehearse finishes where your belt buckle and chest face the target and you stand tall on your lead leg.',
+        overlays: [{ type: 'spine' }, { type: 'vline', ptMid: [L.L_HIP, L.R_HIP], label: 'vertical' }],
+      });
+    }
+  }
+
   // --- Tempo
   const bsTime = fT.t - fA.t;
   metrics.backswingTime = bsTime;
@@ -543,11 +623,12 @@ function applyMayson(findings, m, view) {
 
   const sway = by('head-sway');
   if (sway) {
-    const lat = Math.abs(m.headDx);
-    const st = sway.status === 'fix' || lat > 0.2 ? 'fix' : lat > 0.1 ? 'watch' : 'good';
+    const lat = Math.abs(m.headDx), out = m.headOutsideKnees || 0;
+    let st = sway.status === 'fix' || lat > 0.2 ? 'fix' : lat > 0.1 ? 'watch' : 'good';
+    if (out > 0.08) st = 'fix'; else if (out > 0 && st === 'good') st = 'watch';
     set(sway, {
       status: st, title: 'Head centered', priority: 2,
-      target: 'head stays centered (within ~10% of your torso)',
+      target: 'head stays centered, between your knees, at the top',
       text: st === 'good' ? 'Your head stays centered while you turn, a stable axis to swing around.' : 'Your head moves off its spot as you go back. Picture a nail running through your head down your spine: turn around it rather than drifting.',
       drill: st === 'good' ? null : 'Feet together, club across your shoulders: turn back and through slowly, keeping your head over the same spot on the floor.',
     });
@@ -576,7 +657,7 @@ function applyMayson(findings, m, view) {
       value: `hips slid ${Math.round(shift * 100)}% of torso`,
       target: 'hips turn in place; no slide toward the trail foot',
       text: st === 'good' ? 'Your hips turn around your center without sliding, so you can push straight into the lead foot to start down.' : 'Your pelvis slides (sways) toward your trail side instead of turning. Swaying moves the bottom of the swing and makes you stall coming down.',
-      drill: st === 'good' ? null : 'Lay a club on the mat just behind your trail foot and keep it there as reference: turn back without your trail hip moving outside that foot, then "press" into the lead foot and rotate.',
+      drill: st === 'good' ? null : 'Lay a club on the mat just behind your trail foot and keep it there as reference: turn back without your trail hip moving outside that foot, then "press" into the lead foot and rotate. Another check: a stick just inside your trail heel and a club across your chest; turn back so the trail hip does not drift outside the stick.',
     });
   }
   const heel = findings.findIndex((f) => f.id === 'lead-heel');
