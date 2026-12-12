@@ -105,3 +105,35 @@ details.tips { margin: 12px 0; }
 .outcome { border-left: 4px solid var(--fix); } .outcome.good { border-left-color: var(--good); }
 .outcome ol { padding-left: 20px; } .outcome li { margin: 8px 0; }
 .hint { margin: 10px 2px; }
+.eyebrow { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.focus { border-left: 4px solid var(--accent); }
+.focus h2 { font-size: 1.3rem; }
+.focus .row2 { margin-top: 12px; }
+.btn.ghost { background: none; color: var(--muted); }
+.goal { margin: 10px 0; }
+.goal-head { display: flex; gap: 8px; align-items: center; }
+.goal-head .link { margin-left: auto; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; }
+.hero { font-size: 2rem; font-weight: 800; line-height: 1.1; margin: 2px 0; }
+.hero .unit { font-size: 1rem; font-weight: 600; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.spark { width: 100%; height: auto; display: block; }
+.spark .grid { stroke: var(--line); stroke-width: 1; }
+.spark .axis { fill: var(--muted); font-size: 10px; }
+.spark .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.spark .dot { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.spark .hit { fill: transparent; cursor: pointer; }
+.spark .pt:hover .dot { r: 6; }
+.spark .lbl { fill: var(--text); font-size: 12px; font-weight: 700; }
+.spark-tip { min-height: 1.2em; margin: 2px 0 6px; }
+table.mini, table.cmp-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+table.mini td, .cmp-table td, .cmp-table th { border-top: 1px solid var(--line); padding: 6px 4px; text-align: left; vertical-align: top; }
+.cmp-table th { font-weight: 600; }
+.moves { padding-left: 0; list-style: none; }
+.moves li { margin: 6px 0; }
+.list-head { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; }
+.list-head h2 { margin: 0; }
+.filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+.filters select { margin: 0; padding: 8px; font-size: 14px; }
+figure.cmp { margin: 8px 0; } figure.cmp img { width: 100%; border-radius: 10px; background: #000; } figure.cmp figcaption { font-size: .85rem; margin-bottom: 4px; }
