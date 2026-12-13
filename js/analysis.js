@@ -578,6 +578,55 @@ export function analyzeSwing(rawFrames, opts) {
     });
   }
 
+  // --- Tempo ratio (backswing : downswing). The ratio does not change in slow motion.
+  if (phases.impact > phases.top) {
+    // Measure from the first move of the hands, to the end of the top plateau
+    // (the transition), to the moment the hands are back down at impact level.
+    const hy = (f) => (f && f.lm ? (f.lm[L.L_WR][1] + f.lm[L.R_WR][1]) / 2 * h : null);
+    const hxy = (f) => [(f.lm[L.L_WR][0] + f.lm[L.R_WR][0]) / 2 * w, hy(f)];
+    const tor = phases.torso;
+    const a0 = hxy(fA);
+    let start = phases.address;
+    for (let i = phases.address + 1; i < phases.top; i++) {
+      if (!frames[i]?.lm) continue;
+      const q = hxy(frames[i]);
+      if (Math.hypot(q[0] - a0[0], q[1] - a0[1]) > 0.08 * tor) break;
+      start = i;
+    }
+    let trans = phases.top;
+    const yTop = hy(fT);
+    for (let i = phases.top + 1; i < phases.impact; i++) {
+      const y = hy(frames[i]); if (y == null) continue;
+      if (y > yTop + 0.12 * tor) break;
+      trans = i;
+    }
+    let peak = -Infinity;
+    for (let i = trans; i <= phases.impact; i++) { const y = hy(frames[i]); if (y != null) peak = Math.max(peak, y); }
+    let imp = phases.impact;
+    for (let i = trans + 1; i <= phases.impact; i++) { const y = hy(frames[i]); if (y != null && y >= peak - 0.12 * tor) { imp = i; break; } }
+    const bsT = frames[trans].t - frames[start].t;
+    const ds = frames[imp].t - frames[trans].t;
+    const step = (frames[frames.length - 1].t - frames[0].t) / Math.max(1, frames.length - 1);
+    if (ds > 0.05) {
+      const ratio = bsT / ds;
+      metrics.downswingTime = ds; metrics.tempoRatio = ratio;
+      const rough = step > 0.05;
+      const st = rough ? 'info' : rangeGrade(ratio, [2.4, 3.8], [2.0, 4.4]);
+      findings.push({
+        id: 'tempo-ratio', title: 'Tempo ratio', value: `${ratio.toFixed(1)} : 1 (${bsT.toFixed(2)} s back, ${ds.toFixed(2)} s down)`, status: st, frame: 'top', priority: 6,
+        target: 'about 3 : 1, the tour average (backswing three times as long as the downswing)',
+        text: st === 'good' || st === 'info'
+          ? 'Your backswing and downswing are in a tour-like rhythm.'
+          : ratio < 2.4
+            ? 'Your backswing is short in time compared with your downswing: a quick, snatchy takeaway or a lazy downswing.'
+            : 'You take much longer going back than coming down. Often a slow, deliberate takeaway followed by a hit from the top.',
+        drill: st === 'good' || st === 'info' ? null : 'Swing to a 3-beat rhythm: "one-two" back, "three" at impact. A tempo or metronome app at about 70–80 bpm helps.',
+        overlays: [],
+        note: rough ? 'This clip was sampled sparsely, so the ratio is approximate. Trim to just the swing for an exact reading.' : 'The ratio is the same in slow motion, so slow-mo clips work here.',
+      });
+    }
+  }
+
   if (style === 'mayson') applyMayson(findings, metrics, view);
   findings.sort((a, b) => order(a) - order(b));
   return { view, phases, metrics, findings };
@@ -700,4 +749,25 @@ export function summarize(angleResults) {
   if (angleResults.length && !angleResults.some((a) => a.view === 'face-on')) hints.push('Add a face-on video of this swing to measure shoulder turn, hip turn and sway.');
   if (angleResults.length && !angleResults.some((a) => a.view === 'dtl')) hints.push('Add a down-the-line video of this swing to check your posture and hip depth.');
   return { headline, priorities, strengths, score, hints, counts: { fix: fixes.length, watch: watches.length, good: goods.length } };
+}
+
+// Practice sessions: find each swing in a long series of frames.
+// Returns [{ start, end, top, impact }] in seconds.
+export function findSwings(rawFrames, w, h) {
+  const frames = cleanFrames(rawFrames, w, h);
+  const out = [];
+  let from = 0;
+  for (let guard = 0; guard < 200 && from < frames.length - 10; guard++) {
+    const slice = frames.slice(from);
+    const ph = detectPhases(slice, w, h);
+    if (!ph || ph.impact < 0 || ph.confidence < 0.15) break;
+    const tTop = slice[ph.top].t, tImp = slice[ph.impact].t;
+    const tAddr = Math.max(slice[ph.address].t, tTop - 2.5);
+    out.push({ start: Math.max(0, tAddr - 0.6), end: tImp + 2.2, top: tTop, impact: tImp });
+    // continue after this swing's finish
+    let next = from + ph.impact;
+    while (next < frames.length && frames[next].t < tImp + 1.5) next++;
+    from = next;
+  }
+  return out;
 }

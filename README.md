@@ -9,6 +9,10 @@ A mobile web app for analyzing your golf backswing from video.
 - **Preview and trim** each clip before analysis.
 - **Coaching styles**: *Chris Mayson* (default, from his lessons with Jerome Rufin: short and wide backswing, lead arm stretched, hips stable with no sway, head and spine steady, arms don't lift; "wide, press, pivot"), *Lift and shift* ( tuned toward the ideas of Chris Mayson, Craig Hanson and Dr. Rob Neal: arms lift high, weight shifts into the trail side, getting a little taller going back is fine, dipping and early extension are flagged, head may drift back, lead heel may lift) or *Classic* (centered turn).
 - **Shot results**: tag each swing (good shot, slice, hook, push, pull, shank, fat, thin, pop-up). The app links that miss to the faults found in the swing and, after a few tagged swings, shows which faults go with your bad shots.
+- **Frame-by-frame player**: slow motion (down to ⅛×), frame stepping and one-tap jumps to address, top, impact and finish, with **drawing tools** (line, angle with degrees, circle) saved with the swing, and a **ghost overlay** of your reference swing lined up at address and timed to your key positions.
+- **Tempo ratio**: backswing vs downswing time (tour average about 3 : 1), which reads the same in slow motion.
+- **Practice mode**: film a whole range session (live camera or upload). Every swing is found, cut into its own clip and saved; in live mode the app speaks one thing to work on after each shot.
+- **Each check over time** and a **drill library** (Mayson drills linked to the checks they fix, with the ones for your recent faults first).
 - **Reference swings**: mark any swing (for example a pro clip you have) as a reference. It stays out of your stats, and each of your swings gets a one-tap side-by-side comparison with it. Reference clips live only in your own library, never in this repo.
 - **Swing library** stored on the device (IndexedDB), with backup export/import, and optional **sync through your own home server** so phone and computer share one library.
 - Installable as a home-screen app (PWA) and works offline after the first load.

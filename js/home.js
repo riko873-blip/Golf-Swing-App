@@ -11,7 +11,7 @@ const findingsOf = (s) => (s.angles || []).filter((a) => !a.error).flatMap((a) =
 export const analyzed = (swings) => swings.filter((s) => Number.isFinite(s.summary?.score));
 
 // Worst status for a check across a swing's angles (a swing can measure it twice).
-function statusIn(sw, id) {
+export function statusIn(sw, id) {
   const fs = findingsOf(sw).filter((f) => f.id === id && graded(f));
   if (!fs.length) return null;
   return fs.some((f) => f.status === 'fix') ? 'fix' : fs.some((f) => f.status === 'watch') ? 'watch' : 'good';
@@ -142,7 +142,7 @@ export function dashboardHTML(swings, goals) {
       ${tr.improving.map((m) => `<li>▲ <b>${esc(m.title)}</b> improving: good in ${m.newer[0]} of ${m.newer[1]} recent swings (was ${m.older[0]} of ${m.older[1]})</li>`).join('')}
       ${tr.slipping.map((m) => `<li>▼ <b>${esc(m.title)}</b> slipping: good in ${m.newer[0]} of ${m.newer[1]} recent swings (was ${m.older[0]} of ${m.older[1]})</li>`).join('')}
     </ul>` : ''}
-    ${analyzed(swings).length >= 2 ? '<a class="btn small" href="#/compare">⇆ Compare two swings</a>' : ''}
+    <div class="row-btns">${analyzed(swings).length >= 2 ? '<a class="btn small" href="#/compare">⇆ Compare</a>' : ''}<a class="btn small" href="#/progress">📈 Each check</a><a class="btn small" href="#/drills">🏋️ Drills</a><a class="btn small" href="#/practice">🎯 Practice mode</a></div>
   </section>`);
   return parts.join('');
 }

@@ -147,3 +147,29 @@ label.check input { width: auto; margin-top: 3px; }
 .qr { background: #fff; border-radius: 8px; padding: 8px; width: 220px; margin: 8px auto; }
 .qr svg { display: block; width: 100%; height: auto; }
 #pairLink { width: 100%; font-size: .75rem; }
+
+.player .stage { position: relative; width: 100%; background: #000; border-radius: 8px; overflow: hidden; touch-action: pan-y; }
+.player video.main { display: block; width: 100%; height: 100%; object-fit: contain; }
+.player video.ghost { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; filter: saturate(0) brightness(1.3); }
+.player canvas.ink { position: absolute; inset: 0; width: 100%; height: 100%; }
+.player canvas.ink.drawing { touch-action: none; cursor: crosshair; }
+.player .scrub { width: 100%; margin: 8px 0 4px; }
+.player .ctrls, .player .jumps, .player .tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.player .ctrls select { width: auto; }
+.player .tools .btn.on { outline: 2px solid #facc15; }
+.player-box summary { cursor: pointer; font-weight: 600; }
+
+.row-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 10px; }
+.prog-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.marks { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 6px; }
+.mk { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; align-items: center; justify-content: center; font-size: .7rem; font-weight: 800; text-decoration: none; color: #0b1220; }
+.mk.good { background: var(--good); } .mk.watch { background: var(--watch); } .mk.fix { background: var(--fix); color: #fff; }
+.mk.none { background: transparent; border: 1px dashed rgba(148,163,184,.5); }
+.drill-card.hl { border-left: 3px solid #facc15; }
+.drill-card h3 { margin: 0 0 4px; }
+
+.live-wrap { position: relative; background: #000; border-radius: 8px; overflow: hidden; }
+.live-wrap video { display: block; width: 100%; }
+.live-badge { position: absolute; top: 8px; left: 8px; background: rgba(239,68,68,.9); color: #fff; font-weight: 700; font-size: .75rem; padding: 2px 8px; border-radius: 6px; }
+.live-say { font-size: 1.05rem; font-weight: 600; min-height: 2.6em; }

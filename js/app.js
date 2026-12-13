@@ -1,5 +1,5 @@
 import { db, uid, exportLibrary, importLibrary } from './db.js';
-import { analyzeSwing, summarize, VIEWS, STYLES } from './analysis.js';
+import { analyzeSwing, summarize, findSwings, VIEWS, STYLES } from './analysis.js';
 import * as sync from './sync.js';
 import { OUTCOMES, explainOutcome, patterns } from './outcomes.js';
 import { dashboardHTML, filterSwings, analyzed } from './home.js';
@@ -30,6 +30,7 @@ async function loadSettings() {
 window.addEventListener('hashchange', route);
 async function route() {
   urls.forEach((u) => URL.revokeObjectURL(u)); urls.clear();
+  if (practiceStop && !location.hash.startsWith('#/practice')) { const f = practiceStop; practiceStop = null; f(); }
   const [path, query] = (location.hash.slice(1) || '/').split('?');
   const params = new URLSearchParams(query || '');
   const parts = path.split('/').filter(Boolean);
@@ -41,6 +42,9 @@ async function route() {
     if (parts[0] === 'settings') return await viewSettings();
     if (parts[0] === 'compare') return await viewCompare(params);
     if (parts[0] === 'connect') return await viewConnect(params);
+    if (parts[0] === 'progress') return await viewExtra('progress', params);
+    if (parts[0] === 'drills') return await viewExtra('drills', params);
+    if (parts[0] === 'practice') return await viewPractice();
     location.hash = '#/';
   } catch (e) {
     console.error(e);
@@ -121,6 +125,152 @@ function wireGoalButtons() {
     await db.setSetting('settings', settings);
     route();
   });
+}
+
+// ---------- practice mode: one long session, every swing found and saved
+let practiceStop = null;
+async function viewPractice() {
+  app.innerHTML = `${topbar('Practice mode', { back: '#/' })}
+  <main>
+    <section class="card">
+      <p class="small">Prop your phone up, film your whole range session, and the app finds every swing, saves each one and (live) tells you one thing after each shot.</p>
+      <div class="row2">
+        <label>Club <select id="pClub">${CLUBS.map((c) => `<option>${c}</option>`).join('')}</select></label>
+        <label>Camera angle <select id="pView">${Object.entries(VIEWS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+      </div>
+      <label class="check"><input type="checkbox" id="pSpeak" checked> Speak feedback after each swing</label>
+      <button class="btn primary block" id="pLive">● Start live session</button>
+      <label class="btn block">Upload a session video<input type="file" id="pFile" accept="video/*" hidden></label>
+    </section>
+    <section class="card" id="pStage" hidden>
+      <div class="live-wrap"><video id="pCam" playsinline muted autoplay></video><div class="live-badge" id="pBadge">● REC</div></div>
+      <p id="pSay" class="live-say">Get into position. Swings are detected automatically.</p>
+      <button class="btn block" id="pEnd">■ Stop and save swings</button>
+    </section>
+    <div id="pProg"></div>
+  </main>`;
+  const P = await getPose();
+  const opts = () => ({ club: $('#pClub').value, view: $('#pView').value });
+  $('#pFile').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const o = opts();
+    const prog = progressBox('Finding your swings…');
+    try {
+      prog.set('loading pose model…', 0);
+      const video = await P.loadVideo(f);
+      const dur = video.duration;
+      const frames = await P.trackVideo(video, { fps: 8, maxFrames: Math.ceil(dur * 8) + 2, onProgress: (p) => prog.set('scanning the session…', p) });
+      const segs = findSwings(frames, video.videoWidth, video.videoHeight);
+      URL.revokeObjectURL(video.src);
+      await saveSession(f, segs, o, prog);
+    } catch (err) { console.error(err); prog.set(`⚠️ ${err.message}`); }
+  });
+  $('#pLive').addEventListener('click', () => startLive(P, opts()).catch((err) => { console.error(err); alertMsg(`Camera: ${err.message}`); }));
+}
+
+function progressBox(title) {
+  const box = $('#pProg');
+  box.innerHTML = `<div class="card"><h3>${esc(title)}</h3><div class="bar"><div class="bar-label"><span>…</span></div><div class="bar-track"><div class="bar-fill"></div></div></div><ul class="small" id="pList"></ul></div>`;
+  box.scrollIntoView({ behavior: 'smooth' });
+  return {
+    set: (t, p) => { box.querySelector('span').textContent = t; if (p != null) box.querySelector('.bar-fill').style.width = `${Math.round(p * 100)}%`; },
+    add: (html) => { const li = document.createElement('li'); li.innerHTML = html; $('#pList').appendChild(li); },
+  };
+}
+
+async function saveSession(file, segs, o, prog) {
+  if (!segs.length) { prog.set('No swings found. Make sure your whole body is in the frame and the hands go above the shoulders.', 1); return; }
+  const P = await getPose();
+  const stamp = new Date().toLocaleDateString([], { month: 'short', day: 'numeric' });
+  for (const [i, sg] of segs.entries()) {
+    const label = `Swing ${i + 1} of ${segs.length}`;
+    const swing = { id: uid(), createdAt: Date.now() + i, title: `Practice ${stamp} · ${i + 1}`, club: o.club, handed: settings.handed, style: settings.style, outcome: '', notes: 'From practice mode', practice: true, angles: [] };
+    const angle = { id: uid(), viewChoice: o.view, fileName: file.name || 'practice' };
+    let clip = null;
+    if (settings.keepVideos) { prog.set(`${label}: cutting the clip…`, i / segs.length); clip = await P.cutClip(file, sg.start, sg.end).catch(() => null); }
+    if (!clip) angle.trim = { start: sg.start, end: sg.end };
+    await processAngle(swing, angle, clip || file, (t, p) => prog.set(`${label}: ${t}`, (i + (p || 0)) / segs.length), undefined, { keepVideo: !!clip });
+    swing.angles.push(angle);
+    swing.summary = summarize(swing.angles.filter((x) => !x.error));
+    await db.putSwing(swing);
+    prog.add(angle.error ? `${label}: ⚠️ ${esc(angle.error)}` : `<a href="#/swing/${swing.id}">${esc(swing.title)}</a> · score ${swing.summary.score ?? '–'}`);
+  }
+  prog.set(`Done: ${segs.length} swing${segs.length === 1 ? '' : 's'} saved to your library.`, 1);
+}
+
+function say(text) {
+  $('#pSay') && ($('#pSay').textContent = text);
+  if (!$('#pSpeak')?.checked || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+}
+
+async function startLive(P, o) {
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: false });
+  const cam = $('#pCam'); cam.srcObject = stream;
+  $('#pStage').hidden = false; $('#pLive').disabled = true;
+  await cam.play().catch(() => {});
+  await P.getLandmarker();
+  const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => window.MediaRecorder?.isTypeSupported(m));
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6e6 } : undefined);
+  const chunks = []; rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  const t0 = performance.now();
+  rec.start(1000);
+  try { await navigator.wakeLock?.request('screen'); } catch { /* optional */ }
+  const buf = [], segs = [];
+  let running = true, lastEnd = 0, lastCheck = 0;
+  say('Recording. Swing whenever you are ready.');
+  const loop = async () => {
+    if (!running) return;
+    if (cam.readyState >= 2) {
+      const t = (performance.now() - t0) / 1000;
+      const p = await P.detectLive(cam);
+      buf.push({ t, lm: p?.lm || null, wlm: p?.wlm || null });
+      while (buf.length && buf[0].t < t - 8) buf.shift();
+      if (t - lastCheck > 0.5) {
+        lastCheck = t;
+        const win = buf.filter((f) => f.t > lastEnd);
+        const found = findSwings(win, cam.videoWidth, cam.videoHeight)[0];
+        if (found && t - found.impact > 1.2) {
+          lastEnd = found.impact + 1.0;
+          const sg = { start: found.start, end: Math.min(found.end, t) };
+          segs.push(sg);
+          const frames = buf.filter((f) => f.t >= sg.start && f.t <= sg.end);
+          const res = analyzeSwing(frames, { width: cam.videoWidth, height: cam.videoHeight, handed: settings.handed, style: settings.style, view: o.view });
+          say(liveLine(segs.length, res));
+        }
+      }
+    }
+    requestAnimationFrame(loop);
+  };
+  loop();
+  practiceStop = async () => {
+    running = false;
+    const done = new Promise((r) => { rec.onstop = r; });
+    rec.stop(); await done;
+    stream.getTracks().forEach((tr) => tr.stop());
+    $('#pStage').hidden = true;
+    const file = new Blob(chunks, { type: (mime || 'video/webm').split(';')[0] });
+    const prog = progressBox(`Saving ${segs.length} swing${segs.length === 1 ? '' : 's'}…`);
+    await saveSession(file, segs, o, prog);
+  };
+  $('#pEnd').onclick = () => { const f = practiceStop; practiceStop = null; f?.(); };
+}
+
+function liveLine(n, res) {
+  if (!res || res.error) return `Swing ${n}. I could not see you clearly. Keep your whole body in the frame.`;
+  const ratio = res.findings.find((f) => f.id === 'tempo-ratio');
+  const worst = res.findings.filter((f) => f.status === 'fix' || f.status === 'watch').sort((a, b) => (a.status === 'fix' ? 0 : 1) - (b.status === 'fix' ? 0 : 1) || a.priority - b.priority)[0];
+  const tempo = ratio && res.metrics.tempoRatio ? ` Tempo ${res.metrics.tempoRatio.toFixed(1)} to 1.` : '';
+  return worst ? `Swing ${n}. ${worst.title}: ${worst.status === 'fix' ? 'needs work' : 'watch it'}.${tempo}` : `Swing ${n}. Looks good.${tempo}`;
+}
+
+// ---------- progress per check, drill library
+async function viewExtra(kind, params) {
+  const X = await import('./extras.js');
+  const mine = (await db.listSwings()).filter((s) => !s.reference);
+  app.innerHTML = `${topbar(kind === 'progress' ? 'Each check over time' : 'Drill library', { back: '#/' })}
+  <main>${kind === 'progress' ? X.progressHTML(mine) : X.drillsHTML(mine, params.get('for'))}</main>`;
 }
 
 // ---------- compare two swings
@@ -364,7 +514,7 @@ async function captureKeyImages(video, frames, phases) {
 }
 
 // Track, analyze and render images for one angle. Mutates `angle`.
-async function processAngle(swing, angle, file, set, customPhases) {
+async function processAngle(swing, angle, file, set, customPhases, { keepVideo = true } = {}) {
   const P = await getPose();
   set('loading pose model…', 0);
   await P.getLandmarker();
@@ -406,11 +556,11 @@ async function processAngle(swing, angle, file, set, customPhases) {
   if (!customPhases) {
     angle.seriesKey = `${p}:series`;
     await db.putBlob(angle.seriesKey, new Blob([JSON.stringify(frames)], { type: 'application/json' }));
-    if (settings.keepVideos && !angle.videoKey) { angle.videoKey = `${p}:video`; await db.putBlob(angle.videoKey, file); }
+    if (settings.keepVideos && keepVideo && !angle.videoKey) { angle.videoKey = `${p}:video`; await db.putBlob(angle.videoKey, file); }
   }
   Object.assign(angle, {
     view: res.view, phases: res.phases, metrics: res.metrics,
-    times: { address: frames[res.phases.address]?.t, mid: frames[res.phases.mid]?.t, top: frames[res.phases.top]?.t, finish: res.phases.finish > 0 ? frames[res.phases.finish]?.t : null },
+    times: { address: frames[res.phases.address]?.t, mid: frames[res.phases.mid]?.t, top: frames[res.phases.top]?.t, impact: res.phases.impact > 0 ? frames[res.phases.impact]?.t : null, finish: res.phases.finish > 0 ? frames[res.phases.finish]?.t : null },
     findings: res.findings,
   });
   URL.revokeObjectURL(video.src);
@@ -502,13 +652,14 @@ function angleSection(sw, a) {
     <h2 class="angle-title">${esc(VIEWS[a.view])} view <span class="muted small">${a.viewChoice === 'auto' ? '(auto-detected)' : ''}</span></h2>
     ${a.warning ? `<p class="muted small">⚠️ ${esc(a.warning)}</p>` : ''}
     ${a.keyFramesKey ? `<figure class="card keyframes"><img data-key="${a.keyFramesKey}" alt="Address, halfway back and top of backswing"><figcaption>Key positions found in your video. Backswing time ${a.metrics?.backswingTime?.toFixed(2) ?? '–'} s.</figcaption></figure>` : ''}
+    ${a.videoKey ? `<details class="card player-box" data-player="${a.id}"><summary>▶︎ Watch frame by frame, draw${sw.reference ? '' : ', ghost the reference'}</summary><div class="player-slot"></div></details>` : ''}
     ${(a.findings || []).map((f) => `
       <article class="card finding ${f.status}" id="a-${a.id}-${f.id}">
         <header><span class="pill ${f.status}">${STATUS_LABEL[f.status]}</span><h3>${esc(f.title)}</h3><span class="value">${esc(f.value)}</span></header>
         ${f.imageKey ? `<img data-key="${f.imageKey}" alt="Annotated frame for ${esc(f.title)}" loading="lazy">` : ''}
         <p>${esc(f.text)}</p>
         <p class="muted small">Target: ${esc(f.target)}</p>
-        ${f.drill ? `<div class="drill"><b>Drill:</b> ${esc(f.drill)}</div>` : ''}
+        ${f.drill ? `<div class="drill"><b>Drill:</b> ${esc(f.drill)} <a class="small" href="#/drills?for=${esc(f.id)}">More drills</a></div>` : ''}
         ${f.status === 'fix' || f.status === 'watch' ? ((settings.goals || []).some((g) => g.id === f.id) ? '<p class="small muted">🎯 This is one of your goals.</p>' : `<button class="link" data-goal="${esc(f.id)}" data-title="${esc(f.title)}">🎯 Make this a goal</button>`) : ''}
         ${f.note ? `<p class="muted small">${esc(f.note)}</p>` : ''}
       </article>`).join('')}
@@ -534,6 +685,33 @@ function wireAngle(sw, a) {
     sw.angles = sw.angles.filter((x) => x !== a);
     sw.summary = summarize(sw.angles.filter((x) => !x.error));
     await db.putSwing(sw); route();
+  });
+  const pbox = app.querySelector(`details[data-player="${a.id}"]`);
+  if (pbox) pbox.addEventListener('toggle', async () => {
+    if (!pbox.open || pbox.dataset.mounted) return;
+    pbox.dataset.mounted = '1';
+    const slot = pbox.querySelector('.player-slot');
+    slot.innerHTML = '<p class="muted small">Loading video…</p>';
+    const blob = await db.getBlob(a.videoKey);
+    if (!blob) { slot.innerHTML = '<p class="muted small">The video is not available on this device.</p>'; return; }
+    const { playerHTML, mountPlayer, alignInfo } = await import('./player.js');
+    slot.innerHTML = playerHTML();
+    const series = async (x) => { try { return JSON.parse(await (await db.getBlob(x.seriesKey)).text()); } catch { return null; } };
+    const ghost = sw.reference ? null : async () => {
+      const refs = (await db.listSwings()).filter((x) => x.reference && x.id !== sw.id);
+      for (const r of refs) {
+        const ra = (r.angles || []).find((x) => !x.error && x.view === a.view && x.videoKey);
+        if (!ra) continue;
+        const gb = await db.getBlob(ra.videoKey); if (!gb) continue;
+        const [ms, rs] = await Promise.all([series(a), series(ra)]);
+        return { blob: gb, times: ra.times || {}, title: r.title, align: { my: alignInfo(ms, a.phases?.address), ref: alignInfo(rs, ra.phases?.address) } };
+      }
+      return null;
+    };
+    await mountPlayer(slot.querySelector('.player'), {
+      blob, times: a.times || {}, drawings: a.drawings || [], ghost,
+      onDrawings: async (d) => { a.drawings = d; await db.putSwing(sw); },
+    });
   });
   const box = app.querySelector(`details.adjust[data-angle="${a.id}"]`);
   if (!box) return;

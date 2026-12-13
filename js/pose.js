@@ -36,7 +36,13 @@ export function loadVideo(blob) {
     v.setAttribute('playsinline', '');
     v.preload = 'auto';
     v.src = URL.createObjectURL(blob);
-    v.onloadedmetadata = () => {
+    v.onloadedmetadata = async () => {
+      // Recordings made in the browser (MediaRecorder) often report an unknown
+      // duration until the end has been seen once.
+      if (!Number.isFinite(v.duration)) {
+        await new Promise((r) => { v.addEventListener('durationchange', r, { once: true }); v.currentTime = 1e101; setTimeout(r, 3000); });
+        v.currentTime = 0;
+      }
       // iOS Safari will not decode frames for seeking until playback has started once
       const p = v.play();
       if (p) p.then(() => v.pause()).catch(() => {});
@@ -124,4 +130,56 @@ export function selectGolfer(raw) {
     const p = pick && pick.frames[i];
     return { t: fr.t, lm: p ? p.lm : null, wlm: p ? p.wlm : null };
   });
+}
+
+// Live camera: landmarks for the current frame of a playing <video> (practice mode).
+export async function detectLive(video) {
+  const lm = await getLandmarker();
+  clock = Math.max(clock + 1, Math.round(performance.now()));
+  let res;
+  try { res = lm.detectForVideo(video, clock); } catch (e) { return null; }
+  let best = null, size = 0;
+  for (let k = 0; k < (res?.landmarks?.length || 0); k++) {
+    const p = res.landmarks[k];
+    const s = Math.abs(((p[27].y + p[28].y) / 2) - p[0].y); // the biggest (closest) person
+    if (s > size) { size = s; best = k; }
+  }
+  if (best == null) return null;
+  const p = res.landmarks[best], w = res.worldLandmarks?.[best];
+  return { lm: p.map((q) => [round(q.x), round(q.y), round(q.z), round(q.visibility ?? 1)]), wlm: w ? w.map((q) => [round(q.x), round(q.y), round(q.z)]) : null };
+}
+
+// Copy [start, end] of a video into a new, small clip by playing it into a
+// canvas and recording that. Returns null where the browser can't record.
+export async function cutClip(blob, start, end, maxSide = 1280) {
+  if (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream) return null;
+  const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
+  if (!mime) return null;
+  const v = await loadVideo(blob);
+  await seek(v, start);
+  const s = Math.min(1, maxSide / Math.max(v.videoWidth, v.videoHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * s / 2) * 2; c.height = Math.round(v.videoHeight * s / 2) * 2;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(v, 0, 0, c.width, c.height);
+  const rec = new MediaRecorder(c.captureStream(30), { mimeType: mime, videoBitsPerSecond: 5e6 });
+  const chunks = [];
+  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  const stopped = new Promise((r) => { rec.onstop = r; });
+  rec.start(250);
+  await new Promise((r) => setTimeout(r, 100)); // let loadVideo's play/pause settle
+  await v.play().catch(() => {});
+  await new Promise((resolve) => {
+    const step = () => {
+      ctx.drawImage(v, 0, 0, c.width, c.height);
+      if (v.currentTime >= end || v.ended) return resolve();
+      if (v.paused) v.play().catch(() => {});
+      requestAnimationFrame(step);
+    };
+    step();
+    setTimeout(resolve, (end - start) * 1000 + 4000);
+  });
+  v.pause(); rec.stop(); await stopped;
+  URL.revokeObjectURL(v.src);
+  return chunks.length ? new Blob(chunks, { type: mime.split(';')[0] }) : null;
 }
