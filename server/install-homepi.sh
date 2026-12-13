@@ -41,13 +41,18 @@ fi
 
 # Optional scorecard reading: Anthropic SDK in a private folder (nothing system-wide).
 PYLIB="$HOME/.local/share/golf-swing-coach/pylib"
-python3 -m pip --version >/dev/null 2>&1 || sudo apt-get install -y python3-pip >/dev/null || true
-if python3 -m pip --version >/dev/null 2>&1; then
+# Use the system pip if there is one, otherwise a throwaway venv's pip (no sudo needed).
+PIP=""
+if python3 -m pip --version >/dev/null 2>&1; then PIP="python3 -m pip"
+elif python3 -m venv "$HOME/.cache/gsc-pip" >/dev/null 2>&1; then PIP="$HOME/.cache/gsc-pip/bin/pip"; fi
+if [ -n "$PIP" ]; then
   echo "Installing the Anthropic SDK for scorecard reading into $PYLIB"
   mkdir -p "$PYLIB"
-  python3 -m pip install --quiet --upgrade --target "$PYLIB" anthropic 2>/dev/null \
-    || python3 -m pip install --quiet --upgrade --break-system-packages --target "$PYLIB" anthropic \
+  $PIP install --quiet --upgrade --target "$PYLIB" anthropic 2>/dev/null \
+    || $PIP install --quiet --upgrade --break-system-packages --target "$PYLIB" anthropic \
     || echo "Note: could not install the Anthropic SDK. Scorecard photos can still be entered by hand."
+else
+  echo "Note: no pip or venv found, skipping scorecard reading (install python3-venv to enable it)."
 fi
 
 sudo tee /etc/systemd/system/golf-swing-coach.service >/dev/null <<UNIT
