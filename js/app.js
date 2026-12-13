@@ -4,6 +4,7 @@ import * as sync from './sync.js';
 import { OUTCOMES, explainOutcome, patterns } from './outcomes.js';
 import { dashboardHTML, filterSwings, analyzed } from './home.js';
 import { COLORS, renderFinding, renderKeyFrames, toBlob } from './render.js';
+import { navBar, viewScores, viewRound, viewPlay } from './golf.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const app = $('#app');
@@ -45,12 +46,17 @@ async function route() {
     if (parts[0] === 'progress') return await viewExtra('progress', params);
     if (parts[0] === 'drills') return await viewExtra('drills', params);
     if (parts[0] === 'practice') return await viewPractice();
+    if (parts[0] === 'scores') return await viewScores(golfCtx());
+    if (parts[0] === 'round' && parts[1]) return await viewRound(golfCtx(), parts[1]);
+    if (parts[0] === 'play') return await viewPlay(golfCtx(), params);
     location.hash = '#/';
   } catch (e) {
     console.error(e);
     app.innerHTML = `<div class="card error"><h2>Something went wrong</h2><p>${esc(e.message)}</p><a class="btn" href="#/">Back to library</a></div>`;
   }
 }
+
+const golfCtx = () => ({ app, topbar, syncBadge, wireSyncBtn, objURL, alertMsg });
 
 function topbar(title, { back, right = '' } = {}) {
   return `<header class="topbar">
@@ -82,7 +88,8 @@ async function viewLibrary() {
       <select id="fDays" aria-label="Date"><option value="0">Any date</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
     </div>` : ''}
     <ul class="swing-list" id="list"></ul>
-  </main>`;
+  </main>${navBar('swings')}`;
+  app.querySelector('main').classList.add('with-nav');
   wireSyncBtn();
   const renderList = async () => {
     const list = filterSwings(swings, filters);
@@ -349,6 +356,10 @@ function wireSyncBtn() {
   if (el) el.onclick = () => { if (sync.state.status === 'error') alertMsg(sync.state.message); sync.sync().catch(() => {}); };
 }
 const alertMsg = (m) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = m; document.body.appendChild(d); setTimeout(() => d.remove(), 4000); };
+window.addEventListener('rounds-synced', () => {
+  const h = location.hash || '';
+  if (h.startsWith('#/scores') || (h.startsWith('#/play') && !document.activeElement?.matches('input, textarea'))) route();
+});
 window.addEventListener('swings-synced', () => {
   const h = location.hash || '#/';
   if (h === '#/' || h === '#' || h.startsWith('#/swing/')) route();
@@ -850,7 +861,7 @@ async function viewSettings() {
   $('#exp').addEventListener('click', () => dl(false));
   $('#expv').addEventListener('click', () => dl(true));
   $('#imp').addEventListener('change', async (e) => {
-    try { const n = await importLibrary(e.target.files[0]); $('#bstatus').textContent = `Imported ${n} swing${n === 1 ? '' : 's'}.`; } catch (err) { $('#bstatus').textContent = `⚠️ ${err.message}`; }
+    try { const n = await importLibrary(e.target.files[0]); $('#bstatus').textContent = `Imported ${n} item${n === 1 ? "" : "s"} (swings and rounds).`; } catch (err) { $('#bstatus').textContent = `⚠️ ${err.message}`; }
   });
 }
 

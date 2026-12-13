@@ -39,6 +39,17 @@ CFG
   chmod 600 "$ENV_FILE"
 fi
 
+# Optional scorecard reading: Anthropic SDK in a private folder (nothing system-wide).
+PYLIB="$HOME/.local/share/golf-swing-coach/pylib"
+python3 -m pip --version >/dev/null 2>&1 || sudo apt-get install -y python3-pip >/dev/null || true
+if python3 -m pip --version >/dev/null 2>&1; then
+  echo "Installing the Anthropic SDK for scorecard reading into $PYLIB"
+  mkdir -p "$PYLIB"
+  python3 -m pip install --quiet --upgrade --target "$PYLIB" anthropic 2>/dev/null \
+    || python3 -m pip install --quiet --upgrade --break-system-packages --target "$PYLIB" anthropic \
+    || echo "Note: could not install the Anthropic SDK. Scorecard photos can still be entered by hand."
+fi
+
 sudo tee /etc/systemd/system/golf-swing-coach.service >/dev/null <<UNIT
 [Unit]
 Description=Golf Swing Coach home server
@@ -85,4 +96,5 @@ echo " Golf Swing Coach is ready."
 [ -n "$URL" ] && echo " Open on your phone and computer:  $URL"
 echo " Access code:  $(grep GSC_TOKEN "$ENV_FILE" | cut -d= -f2)"
 echo " Your swings are stored in:  $DATA_DIR"
+grep -q '^ANTHROPIC_API_KEY=' "$ENV_FILE" || echo " To read scorecard photos, add an API key:  bash $APP_DIR/server/set-api-key.sh"
 echo "=========================================================="

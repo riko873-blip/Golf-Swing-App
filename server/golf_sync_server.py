@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Golf Swing Coach home server.
 
-Serves the web app and stores your swing library (records, photos, videos) so
-every device you use sees the same swings. Standard library only: runs on any
-Raspberry Pi with Python 3.8+.
+Serves the web app and stores your swing library (records, photos, videos) and
+golf rounds so every device you use sees the same data. Standard library only:
+runs on any Raspberry Pi with Python 3.8+. Reading scorecard photos is optional
+and needs the Anthropic SDK plus an API key (see scorecard.py).
 
     python3 golf_sync_server.py --token YOUR-SECRET --data ~/golf-swings
 
@@ -23,9 +24,13 @@ import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scorecard  # noqa: E402  (reads scorecard photos with Claude)
+
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 KEY_RE = re.compile(r"^[A-Za-z0-9_:-]{1,200}$")
 MAX_BODY = 2 * 1024 ** 3  # 2 GB per upload
+MAX_IMAGE = 15 * 1024 ** 2
 LOCK = threading.Lock()
 
 mimetypes.add_type("text/javascript", ".mjs")
@@ -33,14 +38,26 @@ mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
+KINDS = ("swings", "rounds")
+
+
 class Store:
+    """Records (one JSON file each) for swings and golf rounds, plus binary
+    blobs keyed "<record id>:<name>"."""
+
     def __init__(self, root):
         self.root = os.path.abspath(os.path.expanduser(root))
-        self.swings = os.path.join(self.root, "swings")
+        self.dirs = {k: os.path.join(self.root, k) for k in KINDS}
+        self.swings = self.dirs["swings"]
         self.blobs = os.path.join(self.root, "blobs")
-        self.tomb = os.path.join(self.root, "deleted.json")
-        os.makedirs(self.swings, exist_ok=True)
-        os.makedirs(self.blobs, exist_ok=True)
+        for d in list(self.dirs.values()) + [self.blobs]:
+            os.makedirs(d, exist_ok=True)
+
+    def tomb_path(self, kind):
+        return os.path.join(self.root, "deleted.json" if kind == "swings" else "deleted-%s.json" % kind)
+
+    def record_path(self, kind, rid):
+        return os.path.join(self.dirs[kind], rid + ".json")
 
     def blob_path(self, key):
         return os.path.join(self.blobs, key.replace(":", "__"))
@@ -63,47 +80,55 @@ class Store:
                 pass
             raise
 
-    def tombstones(self):
+    def tombstones(self, kind="swings"):
         try:
-            with open(self.tomb) as f:
+            with open(self.tomb_path(kind)) as f:
                 return json.load(f)
         except (OSError, ValueError):
             return {}
 
-    def list(self):
+    def list(self, kind="swings"):
         out = []
-        blobs_by_swing = {}
+        blobs_by_id = {}
         for fname in os.listdir(self.blobs):
             if fname.startswith(".") or fname.endswith(".type"):
                 continue
             key = self.key_of(fname)
-            blobs_by_swing.setdefault(key.split(":")[0], []).append(key)
-        for fname in os.listdir(self.swings):
+            blobs_by_id.setdefault(key.split(":")[0], []).append(key)
+        for fname in os.listdir(self.dirs[kind]):
             if not fname.endswith(".json"):
                 continue
-            sid = fname[:-5]
+            rid = fname[:-5]
             try:
-                with open(os.path.join(self.swings, fname)) as f:
+                with open(os.path.join(self.dirs[kind], fname)) as f:
                     rec = json.load(f)
             except (OSError, ValueError):
                 continue
-            out.append({"id": sid, "updatedAt": rec.get("updatedAt") or rec.get("createdAt") or 0,
-                        "blobs": blobs_by_swing.get(sid, [])})
-        return {"swings": out, "deleted": self.tombstones()}
+            out.append({"id": rid, "updatedAt": rec.get("updatedAt") or rec.get("createdAt") or 0,
+                        "blobs": blobs_by_id.get(rid, [])})
+        return {kind: out, "deleted": self.tombstones(kind)}
 
-    def delete_swing(self, sid):
+    def put(self, kind, rid, data):
+        with LOCK:
+            self._write_atomic(self.record_path(kind, rid), [data])
+            t = self.tombstones(kind)
+            if rid in t:
+                del t[rid]
+                self._write_atomic(self.tomb_path(kind), [json.dumps(t).encode()])
+
+    def delete(self, kind, rid):
         with LOCK:
             try:
-                os.unlink(os.path.join(self.swings, sid + ".json"))
+                os.unlink(self.record_path(kind, rid))
             except FileNotFoundError:
                 pass
-            prefix = sid + "__"
+            prefix = rid + "__"
             for fname in os.listdir(self.blobs):
                 if fname.startswith(prefix):
                     os.unlink(os.path.join(self.blobs, fname))
-            t = self.tombstones()
-            t[sid] = int(time.time() * 1000)
-            self._write_atomic(self.tomb, [json.dumps(t).encode()])
+            t = self.tombstones(kind)
+            t[rid] = int(time.time() * 1000)
+            self._write_atomic(self.tomb_path(kind), [json.dumps(t).encode()])
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -122,7 +147,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
-            self.send_header("Access-Control-Allow-Methods", "GET, PUT, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, PUT, POST, DELETE, OPTIONS")
             self.send_header("Access-Control-Max-Age", "600")
 
     def end_headers(self):
@@ -197,12 +222,12 @@ class Handler(SimpleHTTPRequestHandler):
         st = self.store
         if p == ["ping"]:
             return self.send_json({"ok": True})
-        if p == ["swings"]:
-            return self.send_json(st.list())
-        if len(p) == 2 and p[0] == "swings" and ID_RE.match(p[1]):
-            path = os.path.join(st.swings, p[1] + ".json")
+        if len(p) == 1 and p[0] in KINDS:
+            return self.send_json(st.list(p[0]))
+        if len(p) == 2 and p[0] in KINDS and ID_RE.match(p[1]):
+            path = st.record_path(p[0], p[1])
             if not os.path.exists(path):
-                return self.fail(404, "No such swing")
+                return self.fail(404, "No such record")
             return self.send_file(path, "application/json")
         if len(p) == 2 and p[0] == "blobs" and KEY_RE.match(p[1]):
             path = st.blob_path(p[1])
@@ -230,17 +255,12 @@ class Handler(SimpleHTTPRequestHandler):
         p, _ = self.route()
         st = self.store
         try:
-            if len(p) == 2 and p[0] == "swings" and ID_RE.match(p[1]):
+            if len(p) == 2 and p[0] in KINDS and ID_RE.match(p[1]):
                 data = b"".join(self.body_iter())
                 rec = json.loads(data)
                 if rec.get("id") != p[1]:
-                    return self.fail(400, "Swing id mismatch")
-                with LOCK:
-                    st._write_atomic(os.path.join(st.swings, p[1] + ".json"), [data])
-                    t = st.tombstones()
-                    if p[1] in t:
-                        del t[p[1]]
-                        st._write_atomic(st.tomb, [json.dumps(t).encode()])
+                    return self.fail(400, "Record id mismatch")
+                st.put(p[0], p[1], data)
                 return self.send_json({"ok": True})
             if len(p) == 2 and p[0] == "blobs" and KEY_RE.match(p[1]):
                 path = st.blob_path(p[1])
@@ -252,13 +272,36 @@ class Handler(SimpleHTTPRequestHandler):
             return self.fail(400, str(e))
         self.fail(404, "Not found")
 
+    def do_POST(self):
+        if not self.path.startswith("/api/"):
+            return self.send_error(405)
+        if not self.authed():
+            return None
+        p, _ = self.route()
+        if p == ["scorecard"]:
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 < n <= MAX_IMAGE:
+                return self.fail(400, "Send one photo under 15 MB")
+            image = self.rfile.read(n)
+            ctype = (self.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip()
+            try:
+                return self.send_json(scorecard.read(image, ctype))
+            except scorecard.NotSetUp as e:
+                return self.fail(501, str(e))
+            except scorecard.ReadError as e:
+                return self.fail(422, str(e))
+            except Exception as e:  # network trouble, API errors
+                sys.stderr.write("scorecard read failed: %r\n" % (e,))
+                return self.fail(502, "Could not read the scorecard right now (%s). You can enter the scores by hand." % type(e).__name__)
+        self.fail(404, "Not found")
+
     def do_DELETE(self):
         if not self.path.startswith("/api/") or not self.authed():
             return None if self.path.startswith("/api/") else self.send_error(405)
         p, _ = self.route()
         st = self.store
-        if len(p) == 2 and p[0] == "swings" and ID_RE.match(p[1]):
-            st.delete_swing(p[1])
+        if len(p) == 2 and p[0] in KINDS and ID_RE.match(p[1]):
+            st.delete(p[0], p[1])
             return self.send_json({"ok": True})
         if len(p) == 2 and p[0] == "blobs" and KEY_RE.match(p[1]):
             path = st.blob_path(p[1])

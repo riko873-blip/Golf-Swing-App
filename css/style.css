@@ -173,3 +173,68 @@ label.check input { width: auto; margin-top: 3px; }
 .live-wrap video { display: block; width: 100%; }
 .live-badge { position: absolute; top: 8px; left: 8px; background: rgba(239,68,68,.9); color: #fff; font-weight: 700; font-size: .75rem; padding: 2px 8px; border-radius: 6px; }
 .live-say { font-size: 1.05rem; font-weight: 600; min-height: 2.6em; }
+
+/* ---- main tabs (Swings / Play / Scores) */
+.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: center; gap: 4px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: rgba(11,18,32,.96); backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
+.bottom-nav a { flex: 1; max-width: 160px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 0; border-radius: 10px; color: var(--muted); text-decoration: none; font-size: .75rem; font-weight: 600; }
+.bottom-nav a span { font-size: 1.3rem; line-height: 1.2; }
+.bottom-nav a.on { color: var(--text); background: var(--card); }
+main.with-nav { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
+.center { text-align: center; }
+
+/* ---- scores */
+.scan-btn { cursor: pointer; margin: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin: 8px 0; }
+.tile { background: #0d1526; border-radius: 10px; padding: 8px; text-align: center; }
+.tile b { display: block; font-size: 1.25rem; }
+.tile span { font-size: .72rem; color: var(--muted); }
+.card.live { display: block; border-color: var(--good); color: var(--text); text-decoration: none; }
+.error-soft { border-color: var(--watch); }
+.bar-fill.indeterminate { width: 40%; animation: indet 1.2s ease-in-out infinite; }
+@keyframes indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+.card-photo { display: block; width: 100%; max-height: 260px; object-fit: contain; background: #000; border-radius: var(--r); margin-top: 12px; cursor: zoom-in; }
+.card-photo.big { max-height: none; cursor: zoom-out; }
+.table-wrap { overflow-x: auto; margin: 10px 0; }
+.card-grid { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.card-grid th, .card-grid td { padding: 2px 3px; text-align: center; border-bottom: 1px solid var(--line); }
+.card-grid thead th { color: var(--muted); font-size: .75rem; font-weight: 600; }
+.card-grid tr.tot { background: #0d1526; font-weight: 700; }
+.card-grid tr.tot td { padding: 8px 3px; }
+.card-grid input.num { width: 3em; margin: 2px auto; padding: 6px 2px; text-align: center; }
+.card-grid input.score-in { font-weight: 700; }
+.card-grid input.birdie { border-color: var(--good); color: var(--good); }
+.card-grid input.bogey { border-color: #475569; }
+.card-grid input.double { border-color: var(--fix); color: #fca5a5; }
+.card-grid input.unsure, .unsure-key { outline: 2px solid var(--watch); outline-offset: 1px; }
+.unsure-key { padding: 0 4px; border-radius: 4px; }
+.tick { width: 2.4em; height: 2.2em; border-radius: 8px; border: 1px solid var(--line); background: #0d1526; color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; }
+.tick.y { color: var(--good); border-color: var(--good); }
+.tick.n { color: var(--fix); border-color: var(--fix); }
+.tick.o { color: #fff; background: var(--fix); border-color: var(--fix); }
+
+/* ---- play */
+.hole-dots { display: flex; gap: 4px; overflow-x: auto; padding: 4px 0; }
+.hole-dots .dot { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--muted); font: inherit; font-size: .8rem; cursor: pointer; }
+.hole-dots .dot.done { color: var(--text); border-color: var(--good); }
+.hole-dots .dot.cur { background: var(--accent); color: #04263a; border-color: var(--accent); font-weight: 800; }
+.hole-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hole-head h2 { font-size: 1.5rem; margin: 0; }
+.par-pick { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: .9rem; }
+.stepper { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+.stepper span { flex: 1; color: var(--muted); }
+.stepper button { width: 54px; height: 54px; border-radius: 14px; border: 1px solid var(--line); background: #1b2740; color: var(--text); font-size: 1.6rem; cursor: pointer; }
+.stepper b { min-width: 2.2em; text-align: center; font-size: 2rem; }
+.sm-game { margin: 12px 0; font-size: .92rem; }
+.segs { display: flex; gap: 6px; margin-top: 6px; }
+.seg { flex: 1; min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: #0d1526; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.seg.small { flex: none; min-height: 34px; width: 36px; }
+.seg.on { background: var(--accent); color: #04263a; border-color: var(--accent); }
+.seg.y.on { background: var(--good); border-color: var(--good); color: #03230f; }
+.seg.n.on, .seg.o.on { background: var(--fix); border-color: var(--fix); color: #fff; }
+.running { text-align: center; }
+.rules-card summary { cursor: pointer; list-style: none; }
+.rules-card summary::-webkit-details-marker { display: none; }
+.rules-card summary h2 { display: inline; }
+.rules-card summary::after { content: ' ▾'; color: var(--muted); }
+.rules { padding-left: 20px; margin: 8px 0 0; }
+.rules li { margin: 8px 0; font-size: .93rem; }

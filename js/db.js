@@ -5,12 +5,15 @@ let dbp;
 function open() {
   if (dbp) return dbp;
   dbp = new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => {
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = (e) => {
       const db = req.result;
-      db.createObjectStore('swings', { keyPath: 'id' });
-      db.createObjectStore('blobs');
-      db.createObjectStore('settings');
+      if (e.oldVersion < 1) {
+        db.createObjectStore('swings', { keyPath: 'id' });
+        db.createObjectStore('blobs');
+        db.createObjectStore('settings');
+      }
+      if (e.oldVersion < 2) db.createObjectStore('rounds', { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -53,6 +56,21 @@ export const db = {
     await tx('swings', 'readwrite', (s) => s.delete(id));
     if (sw && remote) hooks.onDelete?.(sw);
   },
+  // golf rounds (scores), same pattern as swings
+  listRounds: async () => (await tx('rounds', 'readonly', (s) => s.getAll())).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt),
+  getRound: (id) => tx('rounds', 'readonly', (s) => s.get(id)),
+  putRound: async (r) => {
+    r.updatedAt = Date.now();
+    await tx('rounds', 'readwrite', (s) => s.put(r));
+    hooks.onChange?.(r);
+  },
+  putRoundRaw: (r) => tx('rounds', 'readwrite', (s) => s.put(r)),
+  deleteRound: async (id, { remote = true } = {}) => {
+    const r = await db.getRound(id);
+    if (r) for (const k of roundBlobKeys(r)) await db.deleteBlob(k);
+    await tx('rounds', 'readwrite', (s) => s.delete(id));
+    if (r && remote) hooks.onDeleteRound?.(r);
+  },
   getLocalBlob: (k) => tx('blobs', 'readonly', (s) => s.get(k)),
   // Falls back to the cloud copy (if sync is on) and caches it on this device.
   getBlob: async (k) => {
@@ -83,6 +101,8 @@ export function blobKeys(sw) {
   return keys;
 }
 
+export const roundBlobKeys = (r) => (r.photoKey ? [r.photoKey] : []);
+
 const toDataURL = (b) => new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
 const fromDataURL = async (u) => (await fetch(u)).blob();
 
@@ -97,7 +117,9 @@ export async function exportLibrary({ includeVideos = false } = {}) {
       if (b) blobs[k] = await toDataURL(b);
     }
   }
-  return new Blob([JSON.stringify({ app: 'golf-swing-coach', version: 1, exportedAt: new Date().toISOString(), swings, blobs })], { type: 'application/json' });
+  const rounds = await db.listRounds();
+  for (const r of rounds) for (const k of roundBlobKeys(r)) { const b = await db.getBlob(k); if (b) blobs[k] = await toDataURL(b); }
+  return new Blob([JSON.stringify({ app: 'golf-swing-coach', version: 1, exportedAt: new Date().toISOString(), swings, rounds, blobs })], { type: 'application/json' });
 }
 
 export async function importLibrary(file) {
@@ -109,5 +131,6 @@ export async function importLibrary(file) {
     for (const a of sw.angles || []) if (a.videoKey && !(a.videoKey in (data.blobs || {})) && !(await db.getBlob(a.videoKey))) a.videoKey = null;
     await db.putSwing(sw); n++;
   }
+  for (const r of data.rounds || []) { await db.putRound(r); n++; }
   return n;
 }

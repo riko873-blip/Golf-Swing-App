@@ -15,6 +15,8 @@ A mobile web app for analyzing your golf backswing from video.
 - **Each check over time** and a **drill library** (Mayson drills linked to the checks they fix, with the ones for your recent faults first).
 - **Reference swings**: mark any swing (for example a pro clip you have) as a reference. It stays out of your stats, and each of your swings gets a one-tap side-by-side comparison with it. Reference clips live only in your own library, never in this repo.
 - **Swing library** stored on the device (IndexedDB), with backup export/import, and optional **sync through your own home server** so phone and computer share one library.
+- **Scores tab**: snap a photo of your paper scorecard and it is read hole by hole (par, score, putts; pick your row if several players are on the card). Check and fix every number next to the photo before saving. Stats: average and best rounds, putts, doubles, a trend line, and The Scoring Method percentages with what to practise next. Rounds can also be typed in by hand.
+- **Play tab**: track a round hole by hole on the course (score, putts, and The Scoring Method's two games: reach the scoring zone in regulation, then get down in 3), with Will Robins' Scoring Method rules and Chris Mayson's swing keys on the same page.
 - Installable as a home-screen app (PWA) and works offline after the first load.
 
 ## What it checks
@@ -44,6 +46,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/riko873-blip/Golf-Swing-App/
 ```
 
 It installs a `golf-swing-coach` systemd service bound to localhost, publishes it on your tailnet with `tailscale serve` (HTTPS), and prints the address and access code. Open that address on each device, then in **Settings → Sync with home server** enter the access code. Re-run the script to update. Data lives in `/mnt/storage/golf-swings` when that drive exists, otherwise `~/golf-swings`. The app is always published on its own HTTPS port (https://<pi>:8787); the script never touches the main tailnet address or other `tailscale serve` entries, and re-running it only updates the app.
+
+### Scorecard reading
+
+Reading a scorecard photo runs on the home server, which sends the photo to Claude (Anthropic API) and returns the numbers. The installer puts the Anthropic Python SDK in `~/.local/share/golf-swing-coach/pylib`. Add your API key once on the Pi with `bash ~/Golf-Swing-App/server/set-api-key.sh`; it stays in `~/.config/golf-swing-coach.env` and never reaches your phone. Each card costs a few cents. Without a key, scores can still be typed in.
 
 ## Running locally
 

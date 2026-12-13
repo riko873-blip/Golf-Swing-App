@@ -2,14 +2,14 @@
 // Raspberry Pi). Every device keeps a local copy (works offline) and pushes /
 // pulls changes when the server is reachable. Photos and videos from other
 // devices are downloaded on demand.
-import { db, blobKeys, hooks } from './db.js';
+import { db, blobKeys, roundBlobKeys, hooks } from './db.js';
 
 const listeners = new Set();
 export const state = { status: 'off', message: '', enabled: false, serverUrl: '' };
 function emit(patch) { Object.assign(state, patch); listeners.forEach((f) => f(state)); }
 export const onState = (f) => { listeners.add(f); return () => listeners.delete(f); };
 
-let cfg = { enabled: false, serverUrl: '', token: '', deleted: [] };
+let cfg = { enabled: false, serverUrl: '', token: '', deleted: [], deletedRounds: [] };
 const saveCfg = () => db.setSetting('sync', cfg);
 const base = () => cfg.serverUrl.replace(/\/+$/, '');
 
@@ -51,6 +51,25 @@ hooks.onDelete = async (sw) => {
   await saveCfg();
   schedule(200);
 };
+hooks.onDeleteRound = async (r) => {
+  if (!cfg.enabled) return;
+  if (!cfg.deletedRounds.includes(r.id)) cfg.deletedRounds.push(r.id);
+  await saveCfg();
+  schedule(200);
+};
+
+// The two synced collections share one protocol: list, PUT/GET record, blobs by key.
+const KINDS = {
+  swings: {
+    delKey: 'deleted', list: () => db.listSwings(), get: (id) => db.getSwing(id), putRaw: (r) => db.putSwingRaw(r),
+    remove: (id) => db.deleteSwing(id, { remote: false }), keys: blobKeys,
+    afterPull: async (sw) => { for (const a of sw.angles || []) if (a.thumbKey) await db.getBlob(a.thumbKey); },
+  },
+  rounds: {
+    delKey: 'deletedRounds', list: () => db.listRounds(), get: (id) => db.getRound(id), putRaw: (r) => db.putRoundRaw(r),
+    remove: (id) => db.deleteRound(id, { remote: false }), keys: roundBlobKeys, afterPull: async () => {},
+  },
+};
 
 let running = null;
 export function sync() {
@@ -58,71 +77,84 @@ export function sync() {
   return running;
 }
 
+async function syncKind(kind) {
+  const K = KINDS[kind];
+  let changed = false;
+  // 1. deletions made on this device while offline
+  for (const id of [...cfg[K.delKey]]) {
+    await api(`${kind}/${enc(id)}`, { method: 'DELETE' });
+    cfg[K.delKey] = cfg[K.delKey].filter((x) => x !== id);
+    await saveCfg();
+  }
+  const remote = await (await api(kind)).json();
+  const items = remote[kind] || [];
+  const rmap = new Map(items.map((s) => [s.id, s]));
+  const tomb = remote.deleted || {};
+  const local = await K.list();
+  const localIds = new Set(local.map((s) => s.id));
+  const toPush = [], toPull = [];
+  for (const rec of local) {
+    const r = rmap.get(rec.id);
+    const lu = rec.updatedAt || rec.createdAt;
+    if (!r) {
+      // deleted on another device (unless edited here since)
+      if (tomb[rec.id] && tomb[rec.id] >= lu) { await K.remove(rec.id); changed = true; } else toPush.push(rec);
+    } else if (lu > r.updatedAt) toPush.push(rec);
+    else if (r.updatedAt > lu) toPull.push(r);
+  }
+  for (const r of items) if (!localIds.has(r.id)) toPull.push(r);
+
+  // 2. upload
+  const total = toPush.reduce((n, rec) => n + K.keys(rec).filter((k) => !(rmap.get(rec.id)?.blobs || []).includes(k)).length, 0);
+  let done = 0;
+  for (const rec of toPush) {
+    const have = new Set(rmap.get(rec.id)?.blobs || []);
+    const keys = K.keys(rec);
+    for (const key of keys) {
+      if (have.has(key)) continue;
+      const blob = await db.getLocalBlob(key);
+      if (!blob) continue;
+      emit({ message: `Uploading ${++done} of ${total}…` });
+      await api(`blobs/${enc(key)}`, { method: 'PUT', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob });
+    }
+    const updatedAt = rec.updatedAt || rec.createdAt;
+    const out = { ...rec, updatedAt };
+    delete out.syncedAt;
+    await api(`${kind}/${enc(rec.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) });
+    // images replaced by a re-analysis
+    const keep = new Set(keys);
+    for (const k of have) if (!keep.has(k)) await api(`blobs/${enc(k)}`, { method: 'DELETE' });
+    await K.putRaw({ ...rec, updatedAt, syncedAt: Date.now() });
+  }
+
+  // 3. download records (photos and videos load when you open them)
+  for (const [i, r] of toPull.entries()) {
+    emit({ message: `Downloading ${i + 1} of ${toPull.length}…` });
+    const rec = await (await api(`${kind}/${enc(r.id)}`)).json();
+    const prev = await K.get(rec.id);
+    if (prev) { const nk = new Set(K.keys(rec)); for (const k of K.keys(prev)) if (!nk.has(k)) await db.deleteBlob(k); }
+    await K.putRaw({ ...rec, syncedAt: Date.now() });
+    await K.afterPull(rec);
+    changed = true;
+  }
+  return changed;
+}
+
 async function doSync() {
   if (!cfg.enabled) return { changed: false };
   emit({ status: 'syncing', message: 'Syncing…' });
-  let changed = false;
   try {
-    // 1. deletions made on this device while offline
-    for (const id of [...cfg.deleted]) {
-      await api(`swings/${enc(id)}`, { method: 'DELETE' });
-      cfg.deleted = cfg.deleted.filter((x) => x !== id);
-      await saveCfg();
-    }
-    const remote = await (await api('swings')).json();
-    const rmap = new Map(remote.swings.map((s) => [s.id, s]));
-    const tomb = remote.deleted || {};
-    const local = await db.listSwings();
-    const localIds = new Set(local.map((s) => s.id));
-    const toPush = [], toPull = [];
-    for (const sw of local) {
-      const r = rmap.get(sw.id);
-      const lu = sw.updatedAt || sw.createdAt;
-      if (!r) {
-        // deleted on another device (unless edited here since)
-        if (tomb[sw.id] && tomb[sw.id] >= lu) { await db.deleteSwing(sw.id, { remote: false }); changed = true; } else toPush.push(sw);
-      } else if (lu > r.updatedAt) toPush.push(sw);
-      else if (r.updatedAt > lu) toPull.push(r);
-    }
-    for (const r of remote.swings) if (!localIds.has(r.id)) toPull.push(r);
-
-    // 2. upload
-    const total = toPush.reduce((n, sw) => n + blobKeys(sw).filter((k) => !(rmap.get(sw.id)?.blobs || []).includes(k)).length, 0);
-    let done = 0;
-    for (const sw of toPush) {
-      const have = new Set(rmap.get(sw.id)?.blobs || []);
-      const keys = blobKeys(sw);
-      for (const key of keys) {
-        if (have.has(key)) continue;
-        const blob = await db.getLocalBlob(key);
-        if (!blob) continue;
-        emit({ message: `Uploading ${++done} of ${total}…` });
-        await api(`blobs/${enc(key)}`, { method: 'PUT', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob });
-      }
-      const updatedAt = sw.updatedAt || sw.createdAt;
-      const rec = { ...sw, updatedAt };
-      delete rec.syncedAt;
-      await api(`swings/${enc(sw.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec) });
-      // images replaced by a re-analysis
-      const keep = new Set(keys);
-      for (const k of have) if (!keep.has(k)) await api(`blobs/${enc(k)}`, { method: 'DELETE' });
-      await db.putSwingRaw({ ...sw, updatedAt, syncedAt: Date.now() });
-    }
-
-    // 3. download records (photos and videos load when you open a swing)
-    for (const [i, r] of toPull.entries()) {
-      emit({ message: `Downloading ${i + 1} of ${toPull.length}…` });
-      const sw = await (await api(`swings/${enc(r.id)}`)).json();
-      const prev = await db.getSwing(sw.id);
-      if (prev) { const nk = new Set(blobKeys(sw)); for (const k of blobKeys(prev)) if (!nk.has(k)) await db.deleteBlob(k); }
-      await db.putSwingRaw({ ...sw, syncedAt: Date.now() });
-      for (const a of sw.angles || []) if (a.thumbKey) await db.getBlob(a.thumbKey);
-      changed = true;
+    const changed = await syncKind('swings');
+    let roundsChanged = false;
+    try { roundsChanged = await syncKind('rounds'); } catch (e) {
+      // a home server that has not been updated yet has no /api/rounds
+      if (!/Server error 404|Not found/.test(e.message)) throw e;
     }
     cfg.lastSync = Date.now(); await saveCfg();
     emit({ status: 'ok', message: `Synced ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` });
     if (changed) window.dispatchEvent(new CustomEvent('swings-synced'));
-    return { changed };
+    if (roundsChanged) window.dispatchEvent(new CustomEvent('rounds-synced'));
+    return { changed: changed || roundsChanged };
   } catch (e) {
     console.warn('sync failed', e);
     emit({ status: 'error', message: e.message });
@@ -130,9 +162,17 @@ async function doSync() {
   }
 }
 
+// Read a photo of a paper scorecard on the home server (which asks Claude).
+export async function readScorecard(blob) {
+  if (!cfg.enabled) throw new SyncError('Connect to your home server (Settings) to read scorecards automatically.');
+  const r = await api('scorecard', { method: 'POST', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob });
+  return r.json();
+}
+
 export async function init() {
   cfg = { ...cfg, ...((await db.getSetting('sync')) || {}) };
   cfg.deleted ||= [];
+  cfg.deletedRounds ||= [];
   // When the app is opened from the home server itself, default to it.
   if (!cfg.serverUrl && !/github\.io$|^localhost$|^127\./.test(location.hostname)) {
     const ok = await fetch('api/ping').then((r) => r.status === 401 || r.ok).catch(() => false);
