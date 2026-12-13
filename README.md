@@ -49,7 +49,12 @@ It installs a `golf-swing-coach` systemd service bound to localhost, publishes i
 
 ### Scorecard reading
 
-Reading a scorecard photo runs on the home server, which sends the photo to Claude (Anthropic API) and returns the numbers. The installer puts the Anthropic Python SDK in `~/.local/share/golf-swing-coach/pylib`. Add your API key once on the Pi with `bash ~/Golf-Swing-App/server/set-api-key.sh`; it stays in `~/.config/golf-swing-coach.env` and never reaches your phone. Each card costs a few cents. Without a key, scores can still be typed in.
+Reading a scorecard photo runs on the home server, which sends the photo to a vision model and returns the numbers for you to check. Add a key once on the Pi with `bash ~/Golf-Swing-App/server/set-api-key.sh`:
+
+- **Free (default):** a Google Gemini key from [Google AI Studio](https://aistudio.google.com/apikey). No card needed; free-tier requests may be used by Google to improve its products.
+- **Paid:** an Anthropic key (a few cents per card). Uses the Anthropic SDK that the installer puts in `~/.local/share/golf-swing-coach/pylib`.
+
+The key stays in `~/.config/golf-swing-coach.env` and never reaches your phone. Without a key, scores can still be typed in or tracked on the Play tab.
 
 ## Running locally
 
