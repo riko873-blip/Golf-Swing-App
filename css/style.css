@@ -247,7 +247,7 @@ main.with-nav { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
 .rules-card summary::after { content: ' ▾'; color: var(--muted); }
 .rules { padding-left: 20px; margin: 8px 0 0; }
 .rules li { margin: 8px 0; font-size: .93rem; }
-.search-row { display: grid; grid-template-columns: 1fr 72px; gap: 8px; }
+.search-row { display: grid; grid-template-columns: 1fr 92px; gap: 8px; }
 .course-list { list-style: none; padding: 0; margin: 8px 0; }
 .course-list button { display: block; width: 100%; text-align: left; padding: 10px; margin: 6px 0; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: var(--text); font: inherit; cursor: pointer; }
 .course-list button span { display: block; font-size: .8rem; color: var(--muted); }
@@ -258,6 +258,36 @@ main.with-nav { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
 .card-grid th small { display: block; font-size: .62rem; font-weight: 400; color: var(--muted); white-space: nowrap; }
 .tiny { font-size: .72rem; }
 #manualStart summary { cursor: pointer; }
+
+/* ---- Scoring Method scorecard (screen + print) */
+.sm-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin: 8px 0; }
+.sm-title { font-size: 1.3rem; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
+.sm-fields { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .85rem; color: var(--muted); }
+.sm-fields b { color: var(--text); display: inline-block; min-width: 7em; border-bottom: 1px solid var(--line); }
+.sm-card { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.sm-card th, .sm-card td { border: 1px solid var(--line); padding: 6px 4px; text-align: center; min-width: 2.2em; }
+.sm-card thead th { font-size: .72rem; color: var(--muted); font-weight: 650; }
+.sm-card thead small { display: block; font-weight: 500; font-size: .66rem; }
+.sm-card td.big { font-weight: 750; font-size: 1rem; }
+.sm-card .sm-notes { min-width: 6em; }
+.sm-card tr.tot { background: rgba(255,255,255,.04); font-weight: 700; }
+.sm-card td.mark.y { color: var(--good); font-weight: 800; } .sm-card td.mark.n { color: var(--fix); font-weight: 800; } .sm-card td.mark.o { color: var(--fix); font-weight: 900; }
+.sm-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 12px 0; }
+.sm-sum div { border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+.sm-sum span { display: block; font-size: .72rem; color: var(--muted); }
+.sm-sum b { font-size: 1.2rem; display: inline-block; min-width: 1.5em; } .sm-sum i { color: var(--muted); font-style: normal; font-size: .85rem; }
+.sm-legend { color: var(--muted); }
+@media print {
+  @page { size: landscape; margin: 10mm; }
+  html, body { background: #fff !important; color: #000 !important; }
+  .topbar, .bottom-nav, .no-print, .toast { display: none !important; }
+  main.sm-sheet { max-width: none; padding: 0; color: #000; }
+  .sm-sheet .muted, .sm-legend, .sm-fields, .sm-sum span, .sm-sum i, .sm-card thead th { color: #333 !important; }
+  .sm-fields b { color: #000; border-bottom-color: #000; }
+  .sm-card th, .sm-card td, .sm-sum div { border-color: #000 !important; color: #000; }
+  .sm-card tr.tot { background: #eee !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sm-card td { height: 22px; }
+}
 
 /* =====================================================================
    Modern app layer (2026-12 redesign). Refines the components above;
@@ -402,3 +432,6 @@ main.with-nav { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 }
 @media (hover: none) { .btn:hover, .icon-btn:hover, .swing-item:hover { border-color: inherit; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+.search-row select { min-width: 0; }
+#near { margin: 8px 0 4px; }

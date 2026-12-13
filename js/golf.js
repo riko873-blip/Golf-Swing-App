@@ -77,6 +77,26 @@ async function parsFor(course, n) {
   return r && r.holes.length === n ? r.holes.map((h) => h.par) : null;
 }
 
+// ---------- Canadian provinces (the course database often has no province
+// for Canadian courses, so results are matched by their map position)
+export const PROVINCES = {
+  SK: ['Saskatchewan', 49, 60, -110, -101.36], AB: ['Alberta', 49, 60, -120, -110], MB: ['Manitoba', 49, 60, -102.1, -88.9],
+  BC: ['British Columbia', 48.2, 60, -139.1, -114], ON: ['Ontario', 41.6, 56.9, -95.2, -74.3], QC: ['Quebec', 44.9, 62.6, -79.8, -57.1],
+  NB: ['New Brunswick', 44.5, 48.1, -69.1, -63.7], NS: ['Nova Scotia', 43.3, 47.1, -66.5, -59.6], PE: ['Prince Edward Island', 45.9, 47.1, -64.5, -61.9],
+  NL: ['Newfoundland and Labrador', 46.5, 60.4, -67.9, -52.5], YT: ['Yukon', 60, 69.7, -141, -123.8], NT: ['Northwest Territories', 60, 78.8, -136.5, -101.9], NU: ['Nunavut', 51.6, 83.2, -120.7, -61.2],
+};
+const US_STATES = new Set('AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC'.split(' '));
+const latOf = (c) => c.latitude ?? c.lat, lngOf = (c) => c.longitude ?? c.lng;
+export function provinceOf(c) {
+  if (c.state && PROVINCES[c.state]) return c.state;
+  if (c.state && US_STATES.has(c.state)) return null;
+  const la = latOf(c), lo = lngOf(c);
+  if (la == null || lo == null) return null;
+  for (const [k, [, a, b, x, y]] of Object.entries(PROVINCES)) if (la >= a && la <= b && lo >= x && lo <= y) return k;
+  return null;
+}
+const placeOf = (c) => [c.city, provinceOf(c) || c.state].filter(Boolean).join(', ');
+
 // ---------- course database (OpenGolfAPI)
 function teeYards(course, tee) {
   const keys = [tee.tee_color, tee.tee_name, String(tee.tee_key || '').split('-')[0]].filter(Boolean).map((k) => String(k).toLowerCase());
@@ -96,7 +116,7 @@ function roundFromCourse(course, tee, status) {
   if (holes.length !== 9 && holes.length !== 18) holes = newHoles(18);
   return {
     id: uid(), createdAt: Date.now(), date: today(), course: course.course_name || course.club_name || '',
-    courseId: course.id, place: [course.city, course.state].filter(Boolean).join(', '),
+    courseId: course.id, place: placeOf(course),
     tees: tee ? tee.tee_name : '', rating: tee?.course_rating || null, slope: tee?.slope || null,
     holes, status, source: 'course', gear: 1, current: 0,
   };
@@ -188,6 +208,8 @@ async function shrinkPhoto(file, max = 2000) {
 
 // A round being reviewed before its first save (from a scan or "enter by hand").
 let draft = null;
+// A course picked on Play, shown as a Scoring Method card.
+let cardDraft = null;
 
 // ---------- Scores tab
 export async function viewScores(ctx) {
@@ -299,6 +321,7 @@ export async function viewRound(ctx, id) {
     </div>
     <div class="table-wrap"><table class="card-grid" id="grid"></table></div>
     <p class="muted small">Zone = reached the scoring zone in regulation (✓, ✗ or O for a penalty). Down = holed out from there in ${gearOf(r).down} or fewer. Tap to change. Both are optional.</p>
+    ${isNew ? '' : `<a class="btn small block" href="#/card?round=${esc(r.id)}">${icon('scores')} View as a Scoring Method card</a>`}
     <label>Notes<textarea id="notes" rows="2" placeholder="Weather, what worked, what to practise">${esc(r.notes || '')}</textarea></label>
     <button class="btn primary block" id="save">${isNew ? 'Save round' : 'Save changes'}</button>
     <p id="saveMsg" class="small"></p>
@@ -392,14 +415,16 @@ export async function viewPlay(ctx, params) {
   if (live) return playHole(ctx, live, rulesHTML);
 
   const courses = [...(await knownCourses()).values()].map((x) => x.course);
+  const prov = (await db.getSetting('province')) ?? 'SK';
   app.innerHTML = `${topbar('Play', { right: `${ctx.syncBadge()}<a class="icon-btn" href="#/settings" aria-label="Settings">${icon('settings')}</a>` })}
   <main class="with-nav">
     <section class="card">
       <h2>Find a course</h2>
-      <div class="search-row"><input id="q" type="search" placeholder="Course name or town" autocomplete="off" enterkeyhint="search"><input id="st" placeholder="State" maxlength="2" autocapitalize="characters" aria-label="State (optional)"></div>
+      <div class="search-row"><input id="q" type="search" placeholder="Course name or town" autocomplete="off" enterkeyhint="search"><select id="st" aria-label="Province">${Object.entries(PROVINCES).map(([k, v]) => `<option value="${k}" ${k === prov ? 'selected' : ''}>${k}</option>`).join('')}<option value="">Any</option></select></div>
+      <button class="btn small" id="near">${icon('target')} Courses near me</button>
       <div id="results"></div>
       <div id="courseBox"></div>
-      <p class="muted tiny">Course data © OpenStreetMap contributors via <a href="https://opengolfapi.org" target="_blank" rel="noopener">OpenGolfAPI</a> (ODbL). Mostly US courses.</p>
+      <p class="muted tiny">Course data © OpenStreetMap contributors via <a href="https://opengolfapi.org" target="_blank" rel="noopener">OpenGolfAPI</a> (ODbL). Some Canadian courses have pars and yards but no handicap or tee data yet.</p>
     </section>
     <details class="card" id="manualStart"><summary><b>Course not listed? Start without it</b></summary>
       <label>Course<input id="course" list="courses" placeholder="Course name" autocomplete="off"><datalist id="courses">${courses.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
@@ -411,6 +436,7 @@ export async function viewPlay(ctx, params) {
       <button class="btn primary block" id="start">${icon('flag')} Start round</button>
       <p class="muted small">Pars fill in from the last time you played the course, and you can change them hole by hole.</p>
     </details>
+    <a class="btn block" href="#/card">${icon('scores')} Scoring Method scorecard (print or fill in)</a>
     ${rulesHTML}
   </main>${navBar('play')}`;
   ctx.wireSyncBtn();
@@ -428,22 +454,35 @@ export async function viewPlay(ctx, params) {
 function wireCourseSearch(ctx) {
   const box = $('#results'), cb = $('#courseBox');
   let timer, seq = 0;
+  const show = (cs, prov, near) => {
+    const list = prov ? cs.filter((c) => provinceOf(c) === prov) : cs;
+    box.innerHTML = list.length ? `<ul class="course-list">${list.map((c) => `<li><button data-cid="${esc(c.id)}"><b>${esc(c.course_name)}</b><span>${esc(placeOf(c) || 'Location not listed')}${c.distance_mi != null ? ` · ${Math.round(c.distance_mi * 1.609)} km` : ''}${c.par_total ? ` · par ${c.par_total}` : ''}${c.total_yardage ? ` · ${c.total_yardage} yds` : ''}</span></button></li>`).join('')}</ul>`
+      : `<p class="muted small">No courses found${prov ? ` in ${PROVINCES[prov][0]}` : ''}. ${near ? 'Try searching by name instead.' : `Try fewer words${prov ? ', or set the province to Any' : ''}.`}</p>`;
+  };
   const run = async () => {
-    const q = $('#q').value.trim(), st = $('#st').value.trim().toUpperCase();
+    const q = $('#q').value.trim(), prov = $('#st').value;
     if (q.length < 3) { box.innerHTML = ''; return; }
     const my = ++seq;
     box.innerHTML = '<p class="muted small">Searching…</p>';
     try {
-      const res = await sync.searchCourses(q, st);
-      if (my !== seq) return;
-      const cs = res.courses || [];
-      box.innerHTML = cs.length ? `<ul class="course-list">${cs.map((c) => `<li><button data-cid="${esc(c.id)}"><b>${esc(c.course_name)}</b><span>${esc([c.city, c.state].filter(Boolean).join(', '))}${c.par_total ? ` · par ${c.par_total}` : ''}${c.total_yardage ? ` · ${c.total_yardage} yds` : ''}</span></button></li>`).join('')}</ul>`
-        : '<p class="muted small">No courses found. Try fewer words, or add the state.</p>';
+      const res = await sync.searchCourses(q);
+      if (my === seq) show(res.courses || [], prov);
     } catch (e) { if (my === seq) box.innerHTML = `<p class="small">⚠️ ${esc(e.message)}</p>`; }
   };
   $('#q').oninput = () => { clearTimeout(timer); timer = setTimeout(run, 450); };
-  $('#st').oninput = () => { clearTimeout(timer); timer = setTimeout(run, 450); };
+  $('#st').onchange = () => { db.setSetting('province', $('#st').value); run(); };
   $('#q').onkeydown = (e) => { if (e.key === 'Enter') { clearTimeout(timer); run(); $('#q').blur(); } };
+  $('#near').onclick = () => {
+    if (!navigator.geolocation) { box.innerHTML = '<p class="small">Location isn\'t available in this browser.</p>'; return; }
+    const my = ++seq;
+    box.innerHTML = '<p class="muted small">Finding courses near you…</p>';
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      try {
+        const res = await sync.searchCourses('', '', { lat: pos.coords.latitude.toFixed(4), lng: pos.coords.longitude.toFixed(4), radius_mi: 30 });
+        if (my === seq) show((res.courses || []).sort((a, b) => (a.distance_mi ?? 0) - (b.distance_mi ?? 0)), '', true);
+      } catch (e) { if (my === seq) box.innerHTML = `<p class="small">⚠️ ${esc(e.message)}</p>`; }
+    }, () => { if (my === seq) box.innerHTML = '<p class="small">Couldn\'t get your location. Allow location for this app, or search by name.</p>'; }, { timeout: 15000, maximumAge: 600000 });
+  };
   box.onclick = async (e) => {
     const b = e.target.closest('[data-cid]'); if (!b) return;
     box.innerHTML = '';
@@ -462,10 +501,11 @@ function showCourse(ctx, c) {
     const row = (label, f) => `<tr><th>${label}</th>${hs.map((h) => `<td>${h[f] || ''}</td>`).join('')}<td><b>${f === 'hcp' ? '' : sum(hs.map((h) => h[f])) || ''}</b></td></tr>`;
     cb.innerHTML = `<div class="course-detail">
       <h3>${esc(c.course_name)}</h3>
-      <div class="muted small">${esc([c.city, c.state].filter(Boolean).join(', '))}${c.architect ? ` · ${esc(c.architect)}` : ''}</div>
+      <div class="muted small">${esc(placeOf(c))}${c.architect ? ` · ${esc(c.architect)}` : ''}</div>
       ${tees.length ? `<label>Tees<select id="tee">${tees.map((t, i) => `<option value="${i}" ${t === tee ? 'selected' : ''}>${esc(t.tee_name)}${t.gender === 'female' ? ' (women)' : ''}${t.yardage ? ` · ${t.yardage} yds` : ''}${t.course_rating ? ` · ${t.course_rating}/${t.slope}` : ''}</option>`).join('')}</select></label>` : ''}
       ${has ? `<div class="table-wrap"><table class="mini-card"><tr><th>Hole</th>${hs.map((h, i) => `<th>${i + 1}</th>`).join('')}<th>Tot</th></tr>${row('Yds', 'yds')}${row('Par', 'par')}${row('Hcp', 'hcp')}</table></div>`
         : '<p class="small">⚠️ This course has no hole-by-hole scorecard in the database yet, so pars start at 4. You can fix them as you go.</p>'}
+      <a class="btn small block" id="printIt" href="#/card">${icon('scores')} Scoring Method card for this course</a>
       <div class="row2">
         <button class="btn primary" id="playIt">${icon('flag')} Play it now</button>
         <button class="btn" id="enterIt">✎ Enter a round</button>
@@ -474,6 +514,7 @@ function showCourse(ctx, c) {
     $('#tee')?.addEventListener('change', (e) => { tee = tees[+e.target.value]; draw(); });
     $('#playIt').onclick = async () => { await db.putRound(roundFromCourse(c, tee, 'playing')); viewPlay(ctx); };
     $('#enterIt').onclick = () => { draft = roundFromCourse(c, tee, 'done'); location.hash = '#/round/new'; };
+    $('#printIt').onclick = (e) => { e.preventDefault(); cardDraft = roundFromCourse(c, tee, 'blank'); location.hash = '#/card?course=1'; };
   };
   draw();
 }
@@ -535,4 +576,62 @@ function playHole(ctx, r, rulesHTML) {
   });
   $('#edit').onclick = () => { location.hash = `#/round/${r.id}`; };
   $('#abandon').onclick = async () => { if (confirm('Delete this round and its scores?')) { await db.deleteRound(r.id); viewPlay(ctx); } };
+}
+
+// ---------- The Scoring Method scorecard (blank, for a course, or a finished round)
+export async function viewCard(ctx, params) {
+  const { app, topbar } = ctx;
+  let r = null;
+  if (params.get('round')) r = await db.getRound(params.get('round'));
+  else if (params.get('course') && cardDraft) r = cardDraft;
+  const n = r?.holes.length || 18;
+  const holes = r ? r.holes : newHoles(18).map((h) => ({ ...h, par: 0 }));
+  const g = r ? gearOf(r) : GEARS[1];
+  const filled = r && r.holes.some((h) => h.score > 0);
+  const mk = { y: '✓', n: '✗', o: 'O', '': '' };
+  const v = (x) => (x ? x : '');
+  const row = (h, i) => `<tr>
+    <th>${i + 1}</th><td>${v(h.yds)}</td><td>${v(h.par)}</td><td>${v(h.hcp)}</td>
+    <td class="big">${v(h.score)}</td>
+    <td class="mark ${h.sz || ''}">${mk[h.sz || '']}</td><td class="mark ${h.down || ''}">${mk[h.down || '']}</td>
+    <td>${filled ? v(h.putts) : ''}</td><td></td><td class="sm-notes"></td></tr>`;
+  const tot = (label, hs) => `<tr class="tot"><th>${label}</th><td>${sum(hs.map((h) => h.yds)) || ''}</td><td>${sum(hs.map((h) => h.par)) || ''}</td><td></td>
+    <td class="big">${filled ? sum(hs.map((h) => h.score)) || '' : ''}</td>
+    <td>${filled ? hs.filter((h) => h.sz === 'y').length : ''}</td><td>${filled ? hs.filter((h) => h.down === 'y').length : ''}</td>
+    <td>${filled ? sum(hs.map((h) => h.putts)) || '' : ''}</td><td></td><td class="sm-notes"></td></tr>`;
+  const body = n === 18
+    ? holes.slice(0, 9).map(row).join('') + tot('Out', holes.slice(0, 9)) + holes.slice(9).map((h, i) => row(h, i + 9)).join('') + tot('In', holes.slice(9)) + tot('Total', holes)
+    : holes.map(row).join('') + tot('Total', holes);
+  const count = (f, val) => (filled ? holes.filter((h) => h[f] === val).length : '');
+  app.innerHTML = `${topbar('Scoring Method card', { back: r && params.get('round') ? `#/round/${r.id}` : '#/play', right: `<button class="icon-btn" id="print" aria-label="Print">${icon('share')}</button>` })}
+  <main class="sm-sheet">
+    <div class="sm-head">
+      <div><div class="sm-title">The Scoring Method</div><div class="muted small">Will Robins · Game 1: within ${g.yards} yds in regulation · Game 2: down in ${g.down}</div></div>
+      <div class="sm-fields">
+        <span>Course <b>${esc(r?.course || '')}</b></span><span>Date <b>${esc(r && filled ? fmtDay(r.date) : '')}</b></span>
+        <span>Tees <b>${esc(r?.tees || '')}</b></span>${r?.rating ? `<span>Rating/Slope <b>${r.rating}/${r.slope}</b></span>` : ''}
+      </div>
+    </div>
+    <p class="sm-tip small">Before you tee off: <b>circle the holes where bogey is fine.</b> In regulation = 1 shot on a par 3, 2 on a par 4, 3 on a par 5.</p>
+    <div class="table-wrap"><table class="sm-card">
+      <thead><tr><th>Hole</th><th>Yds</th><th>Par</th><th>Hcp</th><th>Score</th><th>Game 1<small>Zone ✓ ✗ O</small></th><th>Game 2<small>Down ✓ ✗</small></th><th>Putts</th><th>4 ft<small>✓ + ✗</small></th><th class="sm-notes">Notes</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>
+    <div class="sm-sum">
+      <div><span>Game 1 ✓</span><b>${count('sz', 'y')}</b><i>/ ${n}</i></div>
+      <div><span>Game 2 ✓</span><b>${count('down', 'y')}</b><i>/ ${n}</i></div>
+      <div><span>O penalties</span><b>${count('sz', 'o')}</b></div>
+      <div><span>3-putts</span><b>${filled ? holes.filter((h) => h.putts >= 3).length : ''}</b></div>
+      <div><span>Missed inside 4 ft</span><b></b></div>
+    </div>
+    <p class="sm-legend small"><b>Game 1</b> ✓ reached the scoring zone in regulation · ✗ didn't · <b>O</b> penalty, lost ball or unplayable. <b>Game 2</b> ✓ holed out in ${g.down} or fewer from the zone. <b>4 ft</b> ✓ holed a putt inside 4 ft · + holed one from outside 4 ft · ✗ missed inside 4 ft.</p>
+    <p class="sm-legend small"><b>Practise next:</b> fewer Game 1 ticks → your go-to tee club and keeping it in play. Fewer Game 2 ticks → wedges inside ${g.yards} yds, chipping close, lag putting.</p>
+    <div class="row2 no-print">
+      <button class="btn" id="print2">${icon('share')} Print or save as PDF</button>
+      ${r && !filled && params.get('course') ? `<button class="btn primary" id="playCard">${icon('flag')} Play this course</button>` : `<a class="btn primary" href="#/play">${icon('flag')} Track it in the app</a>`}
+    </div>
+  </main>`;
+  const pr = () => window.print();
+  $('#print').onclick = pr; $('#print2').onclick = pr;
+  $('#playCard')?.addEventListener('click', async () => { await db.putRound({ ...r, status: 'playing', id: uid(), createdAt: Date.now() }); location.hash = '#/play'; });
 }

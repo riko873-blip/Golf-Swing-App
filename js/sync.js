@@ -172,7 +172,13 @@ async function courseGet(path) {
   if (!r.ok) throw new SyncError(`Course search error ${r.status}`);
   return r.json();
 }
-export const searchCourses = (q, state = '') => courseGet(`search?q=${enc(q)}${state ? `&state=${enc(state)}` : ''}`);
+export const searchCourses = (q, state = '', geo = null) => {
+  const ps = new URLSearchParams({ limit: '50' });
+  if (q) ps.set('q', q);
+  if (state) ps.set('state', state);
+  if (geo) for (const [k, v] of Object.entries(geo)) ps.set(k, String(v));
+  return courseGet(`search?${ps}`);
+};
 export const getCourse = (id) => courseGet(enc(id));
 
 // Read a photo of a paper scorecard on the home server (which asks Claude).

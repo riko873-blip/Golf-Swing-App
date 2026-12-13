@@ -4,7 +4,7 @@ import * as sync from './sync.js';
 import { OUTCOMES, explainOutcome, patterns } from './outcomes.js';
 import { dashboardHTML, filterSwings, analyzed } from './home.js';
 import { COLORS, renderFinding, renderKeyFrames, toBlob } from './render.js';
-import { navBar, viewScores, viewRound, viewPlay } from './golf.js';
+import { navBar, viewScores, viewRound, viewPlay, viewCard } from './golf.js';
 import { icon, brandMark } from './icons.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -50,6 +50,7 @@ async function route() {
     if (parts[0] === 'scores') return await viewScores(golfCtx());
     if (parts[0] === 'round' && parts[1]) return await viewRound(golfCtx(), parts[1]);
     if (parts[0] === 'play') return await viewPlay(golfCtx(), params);
+    if (parts[0] === 'card') return await viewCard(golfCtx(), params);
     location.hash = '#/';
   } catch (e) {
     console.error(e);

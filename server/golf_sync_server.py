@@ -284,13 +284,18 @@ class Handler(SimpleHTTPRequestHandler):
     def course_proxy(self, p, qs):
         """Forward course search / detail to OpenGolfAPI (so phones need no CORS)."""
         if p == ["courses", "search"]:
-            q = (qs.get("q") or [""])[0].strip()[:80]
-            if len(q) < 2:
+            one = lambda k: (qs.get(k) or [""])[0].strip()
+            params = {"limit": "50"}
+            q = one("q")[:80]
+            if q:
+                params["q"] = q
+            if re.match(r"^[A-Z]{2}$", one("state")):
+                params["state"] = one("state")
+            num = re.compile(r"^-?\d{1,3}(\.\d{1,6})?$")
+            if num.match(one("lat")) and num.match(one("lng")):
+                params.update(lat=one("lat"), lng=one("lng"), radius_mi=one("radius_mi") if one("radius_mi").isdigit() else "30")
+            elif len(q) < 2:
                 return self.fail(400, "Type at least 2 letters")
-            params = {"q": q, "limit": "25"}
-            st = (qs.get("state") or [""])[0].strip()[:2]
-            if st:
-                params["state"] = st
             url = "%s/search?%s" % (COURSE_API, urlencode(params))
         elif len(p) == 2 and COURSE_ID_RE.match(p[1]):
             url = "%s/%s" % (COURSE_API, quote(p[1]))
