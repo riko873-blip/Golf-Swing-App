@@ -142,3 +142,8 @@ figure.cmp { margin: 8px 0; } figure.cmp img { width: 100%; border-radius: 10px;
 .ref-note { border-left: 3px solid #facc15; }
 label.check { display: flex; gap: 8px; align-items: flex-start; font-size: .9rem; margin: 8px 0; }
 label.check input { width: auto; margin-top: 3px; }
+
+.sync-off { display: block; border-left: 3px solid var(--watch); color: inherit; text-decoration: none; font-size: .9rem; }
+.qr { background: #fff; border-radius: 8px; padding: 8px; width: 220px; margin: 8px auto; }
+.qr svg { display: block; width: 100%; height: auto; }
+#pairLink { width: 100%; font-size: .75rem; }

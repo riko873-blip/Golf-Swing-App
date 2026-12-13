@@ -40,6 +40,7 @@ async function route() {
     if (parts[0] === 'swing' && parts[1]) return await viewSwing(parts[1]);
     if (parts[0] === 'settings') return await viewSettings();
     if (parts[0] === 'compare') return await viewCompare(params);
+    if (parts[0] === 'connect') return await viewConnect(params);
     location.hash = '#/';
   } catch (e) {
     console.error(e);
@@ -68,6 +69,7 @@ async function viewLibrary() {
       <p>Record or upload a video of your swing. Add more than one angle of the same swing (face-on and down-the-line work best) for a fuller picture.</p>
       ${filmingTips()}
     </div>`}
+    ${swings.length && !sync.state.enabled ? `<a class="card sync-off" href="#/settings"><b>⚠︎ Sync is off on this device.</b> These swings are only on this device and won't show on your other devices. Tap to connect to your home server.</a>` : ''}
     ${patternsCard(mine)}
     ${swings.length ? `<div class="list-head"><h2>All swings</h2><a class="btn small" href="#/new">＋ New</a></div>
     <div class="filters">
@@ -576,6 +578,22 @@ function wireAngle(sw, a) {
 }
 
 // ---------- settings
+// Opened from a pairing link: #/connect?code=...[&server=...]
+async function viewConnect(params) {
+  const code = params.get('code') || '';
+  const server = params.get('server') || sync.appBase();
+  history.replaceState(null, '', '#/settings'); // keep the code out of history
+  app.innerHTML = `${topbar('Connecting…', { back: '#/settings' })}<main><p class="card">Connecting to your home server…</p></main>`;
+  try {
+    await sync.connect(server, code);
+    alertMsg('Connected. Your swings will sync with your home server.');
+  } catch (e) {
+    alertMsg(`Could not connect: ${e.message}`);
+  }
+  location.hash = '#/settings';
+  route();
+}
+
 async function viewSettings() {
   const est = (await navigator.storage?.estimate?.()) || {};
   const mb = (n) => (n / 1048576).toFixed(0);
@@ -592,7 +610,14 @@ async function viewSettings() {
       <p class="muted small">Keep the same swing library on your phone and computer through your home server. ${sync.state.enabled ? `Connected to <b>${esc(sync.state.serverUrl)}</b>.` : ''}</p>
       ${sync.state.enabled ? `
         <p class="small" id="syncStatus">${esc(sync.state.message)}</p>
-        <div class="row2"><button class="btn" id="syncNow">Sync now</button><button class="btn" id="syncOff">Disconnect</button></div>` : `
+        <div class="row2"><button class="btn" id="syncNow">Sync now</button><button class="btn" id="syncOff">Disconnect</button></div>
+        <button class="btn block" id="pair">📱 Connect another device</button>
+        <div id="pairBox" hidden>
+          <p class="small">Scan this with your phone's camera (or open the link on your computer). It connects that device in one tap.</p>
+          <div class="qr" id="qr"></div>
+          <input id="pairLink" readonly>
+          <p class="small muted">This link contains your access code. Only open it on your own devices.</p>
+        </div>` : `
         <label>Server address <input id="srv" type="url" inputmode="url" autocapitalize="off" placeholder="https://homepi.your-tailnet.ts.net" value="${esc(sync.state.serverUrl)}"></label>
         <label>Access code <input id="tok" type="password" autocomplete="current-password"></label>
         <button class="btn primary block" id="syncOn">Connect</button>
@@ -619,6 +644,14 @@ async function viewSettings() {
   $('#syncOn')?.addEventListener('click', async (e) => {
     e.target.disabled = true; $('#syncStatus').textContent = 'Connecting…';
     try { await sync.connect($('#srv').value, $('#tok').value); route(); } catch (err) { $('#syncStatus').textContent = `⚠️ ${err.message}`; e.target.disabled = false; }
+  });
+  $('#pair')?.addEventListener('click', async () => {
+    const link = sync.pairLink();
+    const { default: qrcode } = await import('../vendor/qrcode/qrcode.js');
+    const q = qrcode(0, 'M'); q.addData(link); q.make();
+    $('#qr').innerHTML = q.createSvgTag({ cellSize: 5, margin: 4, scalable: true });
+    $('#pairLink').value = link;
+    $('#pairBox').hidden = false; $('#pair').hidden = true;
   });
   $('#syncNow')?.addEventListener('click', () => sync.sync().catch(() => {}));
   $('#syncOff')?.addEventListener('click', async () => { await sync.disconnect(); route(); });

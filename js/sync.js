@@ -156,6 +156,13 @@ export async function connect(serverUrl, token) {
   return sync();
 }
 
+// A link that connects another device in one tap (it carries the access code).
+export function pairLink() {
+  if (!cfg.enabled) return '';
+  return `${base()}/#/connect?code=${enc(cfg.token)}`;
+}
+export const appBase = () => location.origin + location.pathname.replace(/\/[^/]*$/, '');
+
 export async function disconnect() {
   cfg.enabled = false; await saveCfg();
   emit({ enabled: false, status: 'off', message: '' });
