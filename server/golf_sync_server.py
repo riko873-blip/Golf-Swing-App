@@ -16,6 +16,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import sys
 import tempfile
@@ -135,6 +136,35 @@ class Store:
             self._write_atomic(self.tomb_path(kind), [json.dumps(t).encode()])
 
 
+JOBS = {}
+SCORECARD_SLOT = threading.Lock()
+
+
+def start_scorecard_job(image, ctype):
+    jid = secrets.token_urlsafe(8)
+    now = time.time()
+    for k in [k for k, v in JOBS.items() if now - v["t"] > 3600]:
+        JOBS.pop(k, None)
+    JOBS[jid] = {"status": "working", "t": now}
+
+    def run():
+        try:
+            JOBS[jid] = {"status": "done", "t": now, "result": scorecard.read(image, ctype)}
+        except (scorecard.NotSetUp, scorecard.ReadError) as e:
+            JOBS[jid] = {"status": "error", "t": now, "error": str(e)}
+        except Exception as e:  # network trouble, API errors
+            sys.stderr.write("scorecard read failed: %r\n" % (e,))
+            JOBS[jid] = {"status": "error", "t": now,
+                         "error": "Could not read the scorecard right now (%s). You can enter the scores by hand." % type(e).__name__}
+
+    def worker():
+        with SCORECARD_SLOT:  # one reading at a time keeps the Pi responsive
+            run()
+
+    threading.Thread(target=worker, daemon=True).start()
+    return jid
+
+
 class Handler(SimpleHTTPRequestHandler):
     server_version = "GolfSwingCoach/1"
     store: Store = None
@@ -226,6 +256,11 @@ class Handler(SimpleHTTPRequestHandler):
         st = self.store
         if p == ["ping"]:
             return self.send_json({"ok": True})
+        if len(p) == 2 and p[0] == "scorecard":
+            job = JOBS.get(p[1])
+            if not job:
+                return self.fail(404, "That reading has expired. Take the photo again.")
+            return self.send_json(job)
         if p[:1] == ["courses"]:
             return self.course_proxy(p, qs)
         if len(p) == 1 and p[0] in KINDS:
@@ -319,15 +354,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.fail(400, "Send one photo under 15 MB")
             image = self.rfile.read(n)
             ctype = (self.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip()
-            try:
-                return self.send_json(scorecard.read(image, ctype))
-            except scorecard.NotSetUp as e:
-                return self.fail(501, str(e))
-            except scorecard.ReadError as e:
-                return self.fail(422, str(e))
-            except Exception as e:  # network trouble, API errors
-                sys.stderr.write("scorecard read failed: %r\n" % (e,))
-                return self.fail(502, "Could not read the scorecard right now (%s). You can enter the scores by hand." % type(e).__name__)
+            # Reading can take minutes on a Pi, so it runs in the background and the app polls.
+            return self.send_json({"job": start_scorecard_job(image, ctype)})
         self.fail(404, "Not found")
 
     def do_DELETE(self):

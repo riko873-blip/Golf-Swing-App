@@ -176,10 +176,20 @@ export const searchCourses = (q, state = '') => courseGet(`search?q=${enc(q)}${s
 export const getCourse = (id) => courseGet(enc(id));
 
 // Read a photo of a paper scorecard on the home server (which asks Claude).
-export async function readScorecard(blob) {
+export async function readScorecard(blob, onProgress) {
   if (!cfg.enabled) throw new SyncError('Connect to your home server (Settings) to read scorecards automatically.');
-  const r = await api('scorecard', { method: 'POST', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob });
-  return r.json();
+  const r = await (await api('scorecard', { method: 'POST', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob })).json();
+  if (!r.job) return r; // older server answered directly
+  // The Pi reads it in the background (a minute or more); check every few seconds.
+  const t0 = Date.now();
+  while (Date.now() - t0 < 15 * 60 * 1000) {
+    await new Promise((ok) => setTimeout(ok, 3000));
+    const j = await (await api(`scorecard/${enc(r.job)}`)).json();
+    if (j.status === 'done') return j.result;
+    if (j.status === 'error') throw new SyncError(j.error);
+    onProgress?.(Math.round((Date.now() - t0) / 1000));
+  }
+  throw new SyncError('Reading the scorecard took too long. You can enter the scores by hand.');
 }
 
 export async function init() {

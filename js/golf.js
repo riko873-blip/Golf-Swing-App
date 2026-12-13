@@ -233,12 +233,12 @@ function roundItem(r) {
 
 async function scanPhoto(ctx, file) {
   const st = $('#scanStatus');
-  st.innerHTML = '<div class="card"><b>Reading your scorecard…</b><p class="muted small">This takes about 10–30 seconds.</p><div class="bar-track"><div class="bar-fill indeterminate"></div></div></div>';
-  const photo = await shrinkPhoto(file);
+  st.innerHTML = '<div class="card"><b>Reading your scorecard…</b><p class="muted small" id="scanWait">Your home server reads it on its own, so nothing leaves your home. It usually takes 1–3 minutes. Keep the app open.</p><div class="bar-track"><div class="bar-fill indeterminate"></div></div></div>';
+  const photo = await shrinkPhoto(file, 1400);
   const id = uid();
   draft = { id, createdAt: Date.now(), date: today(), course: '', tees: '', holes: newHoles(18), status: 'done', source: 'scan', gear: 1, photoKey: `${id}:card`, _photo: photo };
   try {
-    const res = await sync.readScorecard(photo);
+    const res = await sync.readScorecard(photo, (sec) => { const w = $('#scanWait'); if (w) w.textContent = `Still reading… ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}. It usually takes 1–3 minutes. Keep the app open.`; });
     await applyScan(draft, res);
   } catch (e) {
     draft.scanError = e.message;

@@ -1,13 +1,12 @@
 """Read a photo of a paper golf scorecard with a vision model.
 
-Optional part of the home server. Two backends, picked by which key is in
-~/.config/golf-swing-coach.env (set-api-key.sh adds either):
-  * GEMINI_API_KEY: Google Gemini free tier (no cost, no card; Google may use
-    free-tier requests to improve its products). Standard library only.
-  * ANTHROPIC_API_KEY: Claude (paid per card). Needs the Anthropic SDK, which
-    install-homepi.sh puts in ~/.local/share/golf-swing-coach/pylib.
-The photo goes from the phone to the Pi and from the Pi to the model.
-The key never leaves the Pi.
+Optional part of the home server. Backends, in order of preference:
+  * Local and free (default): a vision model running in Ollama on the Pi
+    itself (setup-local-reader.sh). Nothing leaves your home; slower (a minute
+    or more per card on a Pi 5).
+  * Claude (paid per card), only if ANTHROPIC_API_KEY is in
+    ~/.config/golf-swing-coach.env (set-api-key.sh). Needs the Anthropic SDK,
+    which install-homepi.sh puts in ~/.local/share/golf-swing-coach/pylib.
 """
 import base64
 import json
@@ -18,8 +17,8 @@ from urllib.request import Request, urlopen
 
 MODEL = os.environ.get("GSC_SCORECARD_MODEL", "claude-opus-5-5")
 PYLIB = os.path.expanduser(os.environ.get("GSC_PYLIB", "~/.local/share/golf-swing-coach/pylib"))
-GEMINI_MODELS = [m for m in os.environ.get("GSC_GEMINI_MODELS", "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite").split(",") if m]
-GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
+OLLAMA_URL = os.environ.get("GSC_OLLAMA_URL", "http://127.0.0.1:11434")
+OLLAMA_MODEL = os.environ.get("GSC_OLLAMA_MODEL", "qwen2.5vl:3b")
 MEDIA_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 
@@ -88,44 +87,40 @@ PROMPT = """This is a photo of a paper golf scorecard. Read it into the JSON for
 """
 
 
-def _gemini(image, media_type):
-    key = os.environ["GEMINI_API_KEY"]
-    prompt = PROMPT + "\nReply with JSON only, matching this JSON schema:\n" + json.dumps(SCHEMA)
+def _ollama_ready():
+    try:
+        with urlopen(OLLAMA_URL + "/api/tags", timeout=3) as r:
+            names = [m.get("name", "") for m in json.loads(r.read()).get("models", [])]
+        return any(n == OLLAMA_MODEL or n.split(":")[0] == OLLAMA_MODEL.split(":")[0] and OLLAMA_MODEL.endswith(n.split(":")[-1]) for n in names)
+    except Exception:
+        return False
+
+
+def _ollama(image):
     body = {
-        "contents": [{"parts": [
-            {"inline_data": {"mime_type": media_type, "data": base64.standard_b64encode(image).decode("ascii")}},
-            {"text": prompt},
-        ]}],
-        "generationConfig": {"responseMimeType": "application/json", "temperature": 0},
+        "model": OLLAMA_MODEL,
+        "stream": False,
+        "format": SCHEMA,
+        "options": {"temperature": 0, "num_ctx": 8192},
+        "keep_alive": "2m",
+        "messages": [{
+            "role": "user",
+            "content": PROMPT + "\nReply with JSON matching this schema:\n" + json.dumps(SCHEMA),
+            "images": [base64.standard_b64encode(image).decode("ascii")],
+        }],
     }
-    last = None
-    for model in GEMINI_MODELS:
-        req = Request(GEMINI_URL % model, data=json.dumps(body).encode(), method="POST",
-                      headers={"Content-Type": "application/json", "x-goog-api-key": key})
-        try:
-            with urlopen(req, timeout=120) as r:
-                out = json.loads(r.read())
-        except HTTPError as e:
-            detail = e.read()[:300].decode("utf-8", "replace")
-            sys.stderr.write("gemini %s: HTTP %s %s\n" % (model, e.code, detail))
-            last = e.code
-            if e.code in (400, 401, 403) and b"API key" in detail.encode():
-                raise ReadError("The Gemini API key on the home server was rejected. Run set-api-key.sh again.")
-            continue  # 404 retired model, 429 quota: try the next one
-        cands = out.get("candidates") or []
-        parts = (cands[0].get("content") or {}).get("parts") if cands else None
-        text = "".join(p.get("text", "") for p in parts or [])
-        if text:
-            return text
-        last = "empty"
-    if last == 429:
-        raise ReadError("The free Gemini limit for today is used up. Try again tomorrow, or enter the scores by hand.")
-    raise ReadError("Gemini couldn't read the card right now. You can enter the scores by hand.")
+    req = Request(OLLAMA_URL + "/api/chat", data=json.dumps(body).encode(), method="POST",
+                  headers={"Content-Type": "application/json"})
+    try:
+        with urlopen(req, timeout=900) as r:
+            out = json.loads(r.read())
+    except HTTPError as e:
+        sys.stderr.write("ollama: HTTP %s %s\n" % (e.code, e.read()[:300]))
+        raise ReadError("The local scorecard reader had a problem. You can enter the scores by hand.")
+    return (out.get("message") or {}).get("content", "")
 
 
 def _client():
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        raise NotSetUp("Scorecard reading isn't set up on the home server yet (no API key). You can enter the scores by hand.")
     if os.path.isdir(PYLIB) and PYLIB not in sys.path:
         sys.path.insert(0, PYLIB)
     try:
@@ -138,8 +133,10 @@ def _client():
 def read(image, media_type="image/jpeg"):
     if media_type not in MEDIA_TYPES:
         raise ReadError("Unsupported photo type %s. Use a JPEG or PNG photo." % media_type)
-    if os.environ.get("GEMINI_API_KEY"):
-        return _parse(_gemini(image, media_type))
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        if _ollama_ready():
+            return _parse(_ollama(image))
+        raise NotSetUp("Scorecard reading isn't set up on the home server yet (run server/setup-local-reader.sh on the Pi). You can enter the scores by hand.")
     client = _client()
     resp = client.beta.messages.create(
         model=MODEL,
