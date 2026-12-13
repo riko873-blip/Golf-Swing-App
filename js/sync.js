@@ -162,6 +162,19 @@ async function doSync() {
   }
 }
 
+// Course search and scorecards (OpenGolfAPI, free, no key). Through the home
+// server when connected (avoids browser CORS limits), otherwise directly.
+const COURSE_API = 'https://api.opengolfapi.org/api/v1/courses';
+async function courseGet(path) {
+  if (cfg.enabled) return (await api(`courses/${path}`)).json();
+  let r;
+  try { r = await fetch(`${COURSE_API}/${path}`); } catch { throw new SyncError('Course search needs the home server: connect it in Settings.'); }
+  if (!r.ok) throw new SyncError(`Course search error ${r.status}`);
+  return r.json();
+}
+export const searchCourses = (q, state = '') => courseGet(`search?q=${enc(q)}${state ? `&state=${enc(state)}` : ''}`);
+export const getCourse = (id) => courseGet(enc(id));
+
 // Read a photo of a paper scorecard on the home server (which asks Claude).
 export async function readScorecard(blob) {
   if (!cfg.enabled) throw new SyncError('Connect to your home server (Settings) to read scorecards automatically.');

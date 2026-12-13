@@ -22,7 +22,8 @@ import tempfile
 import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
+from urllib.request import Request, urlopen
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scorecard  # noqa: E402  (reads scorecard photos with Claude)
@@ -31,6 +32,9 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 KEY_RE = re.compile(r"^[A-Za-z0-9_:-]{1,200}$")
 MAX_BODY = 2 * 1024 ** 3  # 2 GB per upload
 MAX_IMAGE = 15 * 1024 ** 2
+# Course search and scorecards: OpenGolfAPI (free, no key; data ODbL, OpenStreetMap contributors)
+COURSE_API = os.environ.get("GSC_COURSE_API", "https://api.opengolfapi.org/api/v1/courses")
+COURSE_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 LOCK = threading.Lock()
 
 mimetypes.add_type("text/javascript", ".mjs")
@@ -222,6 +226,8 @@ class Handler(SimpleHTTPRequestHandler):
         st = self.store
         if p == ["ping"]:
             return self.send_json({"ok": True})
+        if p[:1] == ["courses"]:
+            return self.course_proxy(p, qs)
         if len(p) == 1 and p[0] in KINDS:
             return self.send_json(st.list(p[0]))
         if len(p) == 2 and p[0] in KINDS and ID_RE.match(p[1]):
@@ -239,6 +245,35 @@ class Handler(SimpleHTTPRequestHandler):
                     ctype = f.read().strip() or ctype
             return self.send_file(path, ctype)
         self.fail(404, "Not found")
+
+    def course_proxy(self, p, qs):
+        """Forward course search / detail to OpenGolfAPI (so phones need no CORS)."""
+        if p == ["courses", "search"]:
+            q = (qs.get("q") or [""])[0].strip()[:80]
+            if len(q) < 2:
+                return self.fail(400, "Type at least 2 letters")
+            params = {"q": q, "limit": "25"}
+            st = (qs.get("state") or [""])[0].strip()[:2]
+            if st:
+                params["state"] = st
+            url = "%s/search?%s" % (COURSE_API, urlencode(params))
+        elif len(p) == 2 and COURSE_ID_RE.match(p[1]):
+            url = "%s/%s" % (COURSE_API, quote(p[1]))
+        else:
+            return self.fail(404, "Not found")
+        try:
+            req = Request(url, headers={"Accept": "application/json", "User-Agent": "GolfSwingCoach/1"})
+            with urlopen(req, timeout=20) as r:
+                body = r.read(5 * 1024 ** 2)
+            json.loads(body)
+        except Exception as e:
+            sys.stderr.write("course lookup failed: %r\n" % (e,))
+            return self.fail(502, "Course search is not available right now")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def send_file(self, path, ctype):
         size = os.path.getsize(path)

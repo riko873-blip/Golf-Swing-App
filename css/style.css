@@ -238,3 +238,14 @@ main.with-nav { padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
 .rules-card summary::after { content: ' ▾'; color: var(--muted); }
 .rules { padding-left: 20px; margin: 8px 0 0; }
 .rules li { margin: 8px 0; font-size: .93rem; }
+.search-row { display: grid; grid-template-columns: 1fr 72px; gap: 8px; }
+.course-list { list-style: none; padding: 0; margin: 8px 0; }
+.course-list button { display: block; width: 100%; text-align: left; padding: 10px; margin: 6px 0; border-radius: 10px; border: 1px solid var(--line); background: #0d1526; color: var(--text); font: inherit; cursor: pointer; }
+.course-list button span { display: block; font-size: .8rem; color: var(--muted); }
+.course-detail { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.mini-card { border-collapse: collapse; font-size: .78rem; }
+.mini-card th, .mini-card td { padding: 3px 5px; text-align: center; border: 1px solid var(--line); white-space: nowrap; }
+.mini-card th:first-child { text-align: left; color: var(--muted); }
+.card-grid th small { display: block; font-size: .62rem; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.tiny { font-size: .72rem; }
+#manualStart summary { cursor: pointer; }
