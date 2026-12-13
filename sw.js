@@ -1,6 +1,6 @@
 // Offline cache: app shell + pose model. Bump VERSION on every release.
-const VERSION = 'v13';
-const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/analysis.js', 'js/render.js', 'js/pose.js', 'js/sync.js', 'js/outcomes.js', 'js/report.js', 'js/home.js', 'js/player.js', 'js/extras.js', 'js/golf.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
+const VERSION = 'v14';
+const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/analysis.js', 'js/render.js', 'js/pose.js', 'js/sync.js', 'js/outcomes.js', 'js/report.js', 'js/home.js', 'js/player.js', 'js/extras.js', 'js/golf.js', 'js/icons.js', 'vendor/inter/inter-latin-wght-normal.woff2', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 const HEAVY = ['vendor/mediapipe/vision_bundle.mjs', 'vendor/mediapipe/wasm/vision_wasm_internal.js', 'vendor/mediapipe/wasm/vision_wasm_internal.wasm', 'models/pose_landmarker_full.task'];
 
 self.addEventListener('install', (e) => {

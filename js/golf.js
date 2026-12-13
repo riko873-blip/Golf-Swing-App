@@ -3,6 +3,7 @@
 // plus Chris Mayson's swing keys). Rounds sync through the home server like swings.
 import { db, uid } from './db.js';
 import * as sync from './sync.js';
+import { icon } from './icons.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -50,8 +51,8 @@ const MAYSON = `
 
 // ---------- navigation between the main tabs
 export function navBar(active) {
-  const t = (href, icon, label, key) => `<a href="${href}" class="${active === key ? 'on' : ''}"><span>${icon}</span>${label}</a>`;
-  return `<nav class="bottom-nav">${t('#/', '🏌️', 'Swings', 'swings')}${t('#/play', '⛳', 'Play', 'play')}${t('#/scores', '📋', 'Scores', 'scores')}</nav>`;
+  const t = (href, ic, label, key) => `<a href="${href}" class="${active === key ? 'on' : ''}"${active === key ? ' aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`;
+  return `<nav class="bottom-nav" aria-label="Main">${t('#/', 'swings', 'Swings', 'swings')}${t('#/play', 'flag', 'Play', 'play')}${t('#/scores', 'scores', 'Scores', 'scores')}</nav>`;
 }
 
 // ---------- round helpers
@@ -162,7 +163,7 @@ function statsCard(s) {
   }
   return `<section class="card">
     <h2>Your scoring</h2>
-    <div class="tiles">
+    <div class="tiles stat-tiles">
       ${tile(s.avg18, 'avg 18 (last 5)')}${tile(s.best18, 'best 18')}${tile(s.avg9, 'avg 9 (last 5)')}${tile(s.best9, 'best 9')}
       ${tile(s.putts18, 'putts / 18')}${tile(s.szPct != null ? `${s.szPct}%` : null, 'zone in reg.')}${tile(s.downPct != null ? `${s.downPct}%` : null, 'down in 3')}
       ${tile(s.hcp, 'handicap (est.)')}${tile(s.doubles, 'doubles+ / round')}${tile(s.penalties || null, 'penalties (10 rds)')}
@@ -194,12 +195,12 @@ export async function viewScores(ctx) {
   const rounds = await db.listRounds();
   const live = rounds.find((r) => r.status === 'playing');
   const s = roundStats(rounds);
-  app.innerHTML = `${topbar('My Scores', { right: `${ctx.syncBadge()}<a class="icon-btn" href="#/settings" aria-label="Settings">⚙︎</a>` })}
+  app.innerHTML = `${topbar('My Scores', { right: `${ctx.syncBadge()}<a class="icon-btn" href="#/settings" aria-label="Settings">${icon('settings')}</a>` })}
   <main class="with-nav">
     ${live ? `<a class="card live" href="#/play"><b>⛳ Round in progress</b> at ${esc(live.course || 'your course')}: hole ${Math.min(live.current + 1, live.holes.length)}. Tap to continue.</a>` : ''}
     <div class="row2">
-      <label class="btn primary scan-btn">📷 Scan scorecard<input type="file" id="scanFile" accept="image/*" hidden></label>
-      <button class="btn" id="manual">＋ Enter by hand</button>
+      <label class="btn primary scan-btn">${icon('camera')} Scan scorecard<input type="file" id="scanFile" accept="image/*" hidden></label>
+      <button class="btn" id="manual">${icon('plus')} Enter by hand</button>
     </div>
     <p class="muted small">Take a photo of your paper scorecard. The app reads every hole, then you check it and fix anything before saving.${sync.state.enabled ? '' : ' Reading needs the home server, so connect it in Settings first; until then you can type the scores in.'}</p>
     <div id="scanStatus"></div>
@@ -281,7 +282,7 @@ export async function viewRound(ctx, id) {
   const unclear = new Set((r.scan?.unclear || []).filter((u) => u.player === r.scan.pick || u.player === -1).map((u) => `${u.player === -1 ? 'par' : 'score'}-${u.hole - 1}`));
   const players = r.scan?.players || [];
 
-  app.innerHTML = `${topbar(isNew ? 'Check your scorecard' : (r.course || 'Round'), { back: '#/scores', right: isNew ? '' : '<button class="icon-btn" id="del" aria-label="Delete round">🗑</button>' })}
+  app.innerHTML = `${topbar(isNew ? 'Check your scorecard' : (r.course || 'Round'), { back: '#/scores', right: isNew ? '' : `<button class="icon-btn" id="del" aria-label="Delete round">${icon('trash')}</button>` })}
   <main>
     ${r.scanError ? `<div class="card error-soft"><b>Couldn't read it automatically.</b> ${esc(r.scanError)}</div>` : ''}
     ${isNew && r.scan ? `<p class="card small">Check every number against the photo. Cells the reader wasn't sure about are <span class="unsure-key">outlined in amber</span>.${r.scan.notes ? ` <i>${esc(r.scan.notes)}</i>` : ''}</p>` : ''}
@@ -391,7 +392,7 @@ export async function viewPlay(ctx, params) {
   if (live) return playHole(ctx, live, rulesHTML);
 
   const courses = [...(await knownCourses()).values()].map((x) => x.course);
-  app.innerHTML = `${topbar('Play', { right: `${ctx.syncBadge()}<a class="icon-btn" href="#/settings" aria-label="Settings">⚙︎</a>` })}
+  app.innerHTML = `${topbar('Play', { right: `${ctx.syncBadge()}<a class="icon-btn" href="#/settings" aria-label="Settings">${icon('settings')}</a>` })}
   <main class="with-nav">
     <section class="card">
       <h2>Find a course</h2>
@@ -407,7 +408,7 @@ export async function viewPlay(ctx, params) {
         <label>Tees<input id="tees" placeholder="e.g. White"></label>
       </div>
       <label>Scoring Method<select id="gear">${Object.entries(GEARS).map(([k, g]) => `<option value="${k}">${g.label}</option>`).join('')}</select></label>
-      <button class="btn primary block" id="start">⛳ Start round</button>
+      <button class="btn primary block" id="start">${icon('flag')} Start round</button>
       <p class="muted small">Pars fill in from the last time you played the course, and you can change them hole by hole.</p>
     </details>
     ${rulesHTML}
@@ -466,7 +467,7 @@ function showCourse(ctx, c) {
       ${has ? `<div class="table-wrap"><table class="mini-card"><tr><th>Hole</th>${hs.map((h, i) => `<th>${i + 1}</th>`).join('')}<th>Tot</th></tr>${row('Yds', 'yds')}${row('Par', 'par')}${row('Hcp', 'hcp')}</table></div>`
         : '<p class="small">⚠️ This course has no hole-by-hole scorecard in the database yet, so pars start at 4. You can fix them as you go.</p>'}
       <div class="row2">
-        <button class="btn primary" id="playIt">⛳ Play it now</button>
+        <button class="btn primary" id="playIt">${icon('flag')} Play it now</button>
         <button class="btn" id="enterIt">✎ Enter a round</button>
       </div>
     </div>`;

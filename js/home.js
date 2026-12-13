@@ -1,6 +1,7 @@
 // Front-page dashboard: today's focus, goals, progress trend, shot results,
 // practice streak. Pure functions over the swing list that return HTML.
 import { OUTCOMES } from './outcomes.js';
+import { icon } from './icons.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DAY = 86400000;
@@ -114,8 +115,8 @@ export function dashboardHTML(swings, goals) {
     ${fc && !fc.none ? `<h2>${esc(fc.title)}</h2>
       <p class="small muted">Flagged in ${fc.count} of your last ${fc.of} swing${fc.of === 1 ? '' : 's'}. Target: ${esc(fc.target)}.</p>
       ${fc.drill ? `<div class="drill small"><b>Drill:</b> ${esc(fc.drill)}</div>` : ''}
-      <div class="row2"><a class="btn primary" href="#/new">● Record a swing</a>${goals.some((g) => g.id === fc.id) ? '<span class="btn ghost">🎯 Goal set</span>' : `<button class="btn" data-goal="${esc(fc.id)}" data-title="${esc(fc.title)}">🎯 Make it a goal</button>`}</div>`
-    : `<h2>Nothing flagged lately 👏</h2><p class="small muted">Your last ${fc?.of || 0} swings look solid. Keep recording to stay on track.</p><a class="btn primary block" href="#/new">● Record a swing</a>`}
+      <div class="row2"><a class="btn primary" href="#/new">${icon('record')} Record a swing</a>${goals.some((g) => g.id === fc.id) ? `<span class="btn ghost">${icon('target')} Goal set</span>` : `<button class="btn" data-goal="${esc(fc.id)}" data-title="${esc(fc.title)}">${icon('target')} Make it a goal</button>`}</div>`
+    : `<h2>Nothing flagged lately 👏</h2><p class="small muted">Your last ${fc?.of || 0} swings look solid. Keep recording to stay on track.</p><a class="btn primary block" href="#/new">${icon('record')} Record a swing</a>`}
   </section>`);
 
   if (goals.length) {
@@ -128,7 +129,7 @@ export function dashboardHTML(swings, goals) {
     }).join('')}</section>`);
   }
 
-  parts.push(`<div class="tiles">
+  parts.push(`<div class="tiles home-tiles">
     <div class="tile"><div class="eyebrow">Good shots</div><div class="hero">${sh.pct == null ? '–' : `${sh.pct}%`}</div>
       <div class="small muted">${sh.n ? `${sh.good} of last ${sh.n} tagged` : 'Tag shot results to track'}</div>
       ${sh.n ? `<div class="chips">${Object.entries(sh.counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="chip ${OUTCOMES[k]?.good ? 'good' : 'bad'}">${esc(OUTCOMES[k]?.label.replace(/ 👍$/, '') || k)} ${n}</span>`).join('')}</div>` : ''}</div>

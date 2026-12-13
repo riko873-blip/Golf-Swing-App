@@ -5,6 +5,7 @@ import { OUTCOMES, explainOutcome, patterns } from './outcomes.js';
 import { dashboardHTML, filterSwings, analyzed } from './home.js';
 import { COLORS, renderFinding, renderKeyFrames, toBlob } from './render.js';
 import { navBar, viewScores, viewRound, viewPlay } from './golf.js';
+import { icon, brandMark } from './icons.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const app = $('#app');
@@ -60,7 +61,7 @@ const golfCtx = () => ({ app, topbar, syncBadge, wireSyncBtn, objURL, alertMsg }
 
 function topbar(title, { back, right = '' } = {}) {
   return `<header class="topbar">
-    ${back ? `<a class="icon-btn" href="${back}" aria-label="Back">‹</a>` : '<span class="logo">⛳</span>'}
+    ${back ? `<a class="icon-btn" href="${back}" aria-label="Back">${icon('back')}</a>` : brandMark()}
     <h1>${esc(title)}</h1>
     <div class="right">${right}</div>
   </header>`;
@@ -71,9 +72,9 @@ async function viewLibrary() {
   const swings = await db.listSwings();
   const mine = swings.filter((s) => !s.reference);
   const clubs = [...new Set(swings.map((s) => s.club).filter(Boolean))];
-  app.innerHTML = `${topbar('My Swings', { right: `${syncBadge()}<a class="icon-btn" href="#/settings" aria-label="Settings">⚙︎</a>` })}
+  app.innerHTML = `${topbar('My Swings', { right: `${syncBadge()}<a class="icon-btn" href="#/settings" aria-label="Settings">${icon('settings')}</a>` })}
   <main>
-    ${mine.length ? dashboardHTML(mine, settings.goals || []) : `<a class="btn primary block" href="#/new">● Record a swing</a>
+    ${mine.length ? dashboardHTML(mine, settings.goals || []) : `<a class="btn primary block" href="#/new">${icon('record')} Record a swing</a>
     <div class="card empty">
       <h2>No swings yet</h2>
       <p>Record or upload a video of your swing. Add more than one angle of the same swing (face-on and down-the-line work best) for a fuller picture.</p>
@@ -81,7 +82,7 @@ async function viewLibrary() {
     </div>`}
     ${swings.length && !sync.state.enabled ? `<a class="card sync-off" href="#/settings"><b>⚠︎ Sync is off on this device.</b> These swings are only on this device and won't show on your other devices. Tap to connect to your home server.</a>` : ''}
     ${patternsCard(mine)}
-    ${swings.length ? `<div class="list-head"><h2>All swings</h2><a class="btn small" href="#/new">＋ New</a></div>
+    ${swings.length ? `<div class="list-head"><h2>All swings</h2><a class="btn small" href="#/new">${icon('plus')} New</a></div>
     <div class="filters">
       <select id="fClub" aria-label="Club"><option value="">All clubs</option>${clubs.map((c) => `<option ${filters.club === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
       <select id="fOutcome" aria-label="Shot result"><option value="">All results</option><option value="bad">Bad shots</option>${Object.entries(OUTCOMES).filter(([k]) => k).map(([k, o]) => `<option value="${k}">${o.label}</option>`).join('')}<option value="none">Not tagged</option></select>
@@ -89,7 +90,7 @@ async function viewLibrary() {
     </div>` : ''}
     <ul class="swing-list" id="list"></ul>
   </main>${navBar('swings')}`;
-  app.querySelector('main').classList.add('with-nav');
+  app.querySelector('main').classList.add('with-nav', 'lib');
   wireSyncBtn();
   const renderList = async () => {
     const list = filterSwings(swings, filters);
@@ -101,7 +102,7 @@ async function viewLibrary() {
           <div class="sub">${fmtDate(s.createdAt)}${s.club ? ` · ${esc(s.club)}` : ''} · ${s.angles?.length || 0} angle${s.angles?.length === 1 ? '' : 's'}</div>
           <div class="headline">${s.reference ? '<span class="chip ref">★ Reference</span> ' : ''}${s.outcome ? `<span class="chip ${OUTCOMES[s.outcome]?.good ? 'good' : 'bad'}">${esc(OUTCOMES[s.outcome]?.label || s.outcome)}</span> ` : ''}${esc(s.summary?.headline || 'Not analyzed')}</div>
         </div>
-        ${Number.isFinite(s.summary?.score) ? `<div class="score" style="--c:${scoreColor(s.summary.score)}">${s.summary.score}</div>` : ''}
+        ${Number.isFinite(s.summary?.score) ? `<div class="score" style="--c:${scoreColor(s.summary.score)};--p:${s.summary.score}">${s.summary.score}</div>` : ''}
       </a></li>`).join('') : (swings.length ? '<li class="muted small">No swings match these filters.</li>' : '');
     for (const el of app.querySelectorAll('.thumb[data-key]')) {
       const k = el.dataset.key; if (!k) continue;
@@ -589,18 +590,18 @@ async function viewSwing(id) {
     const ref = (await db.listSwings()).find((x) => x.reference && x.summary && x.angles?.some((a) => !a.error && views.has(a.view)));
     if (ref) refLink = `<a class="btn block" href="#/compare?a=${ref.id}&b=${sw.id}">★ Compare with ${esc(ref.title)}</a>`;
   }
-  app.innerHTML = `${topbar(sw.title, { back: '#/', right: `<button class="icon-btn" id="share" aria-label="Share report">⤴︎</button><button class="icon-btn" id="del" aria-label="Delete">🗑</button>` })}
+  app.innerHTML = `${topbar(sw.title, { back: '#/', right: `<button class="icon-btn" id="share" aria-label="Share report">${icon('share')}</button><button class="icon-btn" id="del" aria-label="Delete">${icon('trash')}</button>` })}
   <main>
     <p class="muted">${fmtDate(sw.createdAt)}${sw.club ? ` · ${esc(sw.club)}` : ''} · ${sw.handed === 'left' ? 'Left' : 'Right'}-handed · coached for ${esc(STYLES[sw.style || 'lift-shift'])}</p>
     ${sw.notes ? `<p class="notes">${esc(sw.notes)}</p>` : ''}
-    ${good.length ? '<button class="btn block" id="share2">⤴︎ Share report</button>' : ''}
+    ${good.length ? `<button class="btn block" id="share2">${icon('share')} Share report</button>` : ''}
     ${sw.reference ? '<p class="card ref-note">★ This is a <b>reference swing</b>. It is kept out of your stats and is the default model in Compare.</p>' : `<label class="outcome-pick">Shot result <select id="outcome">${outcomeOptions(sw.outcome)}</select></label>
     ${outcomeCard(sw)}`}
     ${refLink}
     <label class="check"><input type="checkbox" id="isRef" ${sw.reference ? 'checked' : ''}> Use as a reference swing</label>
     <section class="card summary">
       <div class="sum-head">
-        ${Number.isFinite(s.score) ? `<div class="score big" style="--c:${scoreColor(s.score)}">${s.score}</div>` : ''}
+        ${Number.isFinite(s.score) ? `<div class="score big" style="--c:${scoreColor(s.score)};--p:${s.score}">${s.score}</div>` : ''}
         <div><h2>${esc(s.headline)}</h2>
         <div class="counts">${['fix', 'watch', 'good'].map((k) => `<span class="pill ${k}">${s.counts?.[k] || 0} ${STATUS_LABEL[k]}</span>`).join('')}</div></div>
       </div>
@@ -663,7 +664,7 @@ function angleSection(sw, a) {
     <h2 class="angle-title">${esc(VIEWS[a.view])} view <span class="muted small">${a.viewChoice === 'auto' ? '(auto-detected)' : ''}</span></h2>
     ${a.warning ? `<p class="muted small">⚠️ ${esc(a.warning)}</p>` : ''}
     ${a.keyFramesKey ? `<figure class="card keyframes"><img data-key="${a.keyFramesKey}" alt="Address, halfway back and top of backswing"><figcaption>Key positions found in your video. Backswing time ${a.metrics?.backswingTime?.toFixed(2) ?? '–'} s.</figcaption></figure>` : ''}
-    ${a.videoKey ? `<details class="card player-box" data-player="${a.id}"><summary>▶︎ Watch frame by frame, draw${sw.reference ? '' : ', ghost the reference'}</summary><div class="player-slot"></div></details>` : ''}
+    ${a.videoKey ? `<details class="card player-box" data-player="${a.id}"><summary>${icon('swings')} Watch frame by frame, draw${sw.reference ? '' : ', ghost the reference'}</summary><div class="player-slot"></div></details>` : ''}
     ${(a.findings || []).map((f) => `
       <article class="card finding ${f.status}" id="a-${a.id}-${f.id}">
         <header><span class="pill ${f.status}">${STATUS_LABEL[f.status]}</span><h3>${esc(f.title)}</h3><span class="value">${esc(f.value)}</span></header>
