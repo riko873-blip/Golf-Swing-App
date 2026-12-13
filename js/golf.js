@@ -95,7 +95,7 @@ export function provinceOf(c) {
   for (const [k, [, a, b, x, y]] of Object.entries(PROVINCES)) if (la >= a && la <= b && lo >= x && lo <= y) return k;
   return null;
 }
-const placeOf = (c) => [c.city, provinceOf(c) || c.state].filter(Boolean).join(', ');
+const placeOf = (c) => { const p = provinceOf(c); return [c.city, p ? PROVINCES[p][0] : c.state].filter(Boolean).join(', '); };
 
 // ---------- course database (OpenGolfAPI)
 function teeYards(course, tee) {
@@ -415,12 +415,13 @@ export async function viewPlay(ctx, params) {
   if (live) return playHole(ctx, live, rulesHTML);
 
   const courses = [...(await knownCourses()).values()].map((x) => x.course);
-  const prov = (await db.getSetting('province')) ?? 'SK';
+  const prov = (await db.getSetting('province2')) ?? 'AB';
   app.innerHTML = `${topbar('Play', { right: `${ctx.syncBadge()}<a class="icon-btn" href="#/settings" aria-label="Settings">${icon('settings')}</a>` })}
   <main class="with-nav">
     <section class="card">
       <h2>Find a course</h2>
-      <div class="search-row"><input id="q" type="search" placeholder="Course name or town" autocomplete="off" enterkeyhint="search"><select id="st" aria-label="Province">${Object.entries(PROVINCES).map(([k, v]) => `<option value="${k}" ${k === prov ? 'selected' : ''}>${k}</option>`).join('')}<option value="">Any</option></select></div>
+      <input id="q" type="search" placeholder="Course name or town" autocomplete="off" enterkeyhint="search">
+      <label>Province<select id="st">${Object.entries(PROVINCES).map(([k, v]) => `<option value="${k}" ${k === prov ? 'selected' : ''}>${v[0]}</option>`).join('')}<option value="" ${prov === '' ? 'selected' : ''}>Anywhere</option></select></label>
       <button class="btn small" id="near">${icon('target')} Courses near me</button>
       <div id="results"></div>
       <div id="courseBox"></div>
@@ -457,7 +458,7 @@ function wireCourseSearch(ctx) {
   const show = (cs, prov, near) => {
     const list = prov ? cs.filter((c) => provinceOf(c) === prov) : cs;
     box.innerHTML = list.length ? `<ul class="course-list">${list.map((c) => `<li><button data-cid="${esc(c.id)}"><b>${esc(c.course_name)}</b><span>${esc(placeOf(c) || 'Location not listed')}${c.distance_mi != null ? ` · ${Math.round(c.distance_mi * 1.609)} km` : ''}${c.par_total ? ` · par ${c.par_total}` : ''}${c.total_yardage ? ` · ${c.total_yardage} yds` : ''}</span></button></li>`).join('')}</ul>`
-      : `<p class="muted small">No courses found${prov ? ` in ${PROVINCES[prov][0]}` : ''}. ${near ? 'Try searching by name instead.' : `Try fewer words${prov ? ', or set the province to Any' : ''}.`}</p>`;
+      : `<p class="muted small">No courses found${prov ? ` in ${PROVINCES[prov][0]}` : ''}. ${near ? 'Try searching by name instead.' : `Try fewer words${prov ? ', or set the province to Anywhere' : ''}.`}</p>`;
   };
   const run = async () => {
     const q = $('#q').value.trim(), prov = $('#st').value;
@@ -470,7 +471,7 @@ function wireCourseSearch(ctx) {
     } catch (e) { if (my === seq) box.innerHTML = `<p class="small">⚠️ ${esc(e.message)}</p>`; }
   };
   $('#q').oninput = () => { clearTimeout(timer); timer = setTimeout(run, 450); };
-  $('#st').onchange = () => { db.setSetting('province', $('#st').value); run(); };
+  $('#st').onchange = () => { db.setSetting('province2', $('#st').value); run(); };
   $('#q').onkeydown = (e) => { if (e.key === 'Enter') { clearTimeout(timer); run(); $('#q').blur(); } };
   $('#near').onclick = () => {
     if (!navigator.geolocation) { box.innerHTML = '<p class="small">Location isn\'t available in this browser.</p>'; return; }
