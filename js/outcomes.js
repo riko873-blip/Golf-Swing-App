@@ -55,6 +55,8 @@ const LINKS = [
   { id: 'head-height', when: /rose/, outcomes: ['thin', 'shank'], why: 'Rising in the backswing raises the low point, and dropping back down is hard to time.' },
   { id: 'trail-knee', outcomes: ['thin', 'slice', 'push'], why: 'A locking trail leg lets the hips spin and the posture rise, so the strike gets thin and the path drifts.' },
   { id: 'setup-posture', outcomes: ['shank', 'thin', 'fat'], why: 'Posture at address sets your distance from the ball; too upright or too bent changes where the club bottoms out.' },
+  { id: 'impact-tilt', outcomes: ['thin', 'fat', 'hook', 'popup'], why: 'Level shoulders into impact (trail shoulder out, not down) widen the downswing, so you cast the angle and flip: the low point moves back and the face closes fast.' },
+  { id: 'trail-arm', outcomes: ['slice', 'pull', 'thin', 'fat'], why: 'A trail elbow and hands working away from your body on the way down throw the club out over the top and release the angle early (cast and flip).' },
   { id: 'tempo', outcomes: ['slice', 'hook', 'fat', 'thin'], why: 'A rushed backswing does not give the body time to finish loading, so the arms take over.' },
 ];
 

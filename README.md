@@ -12,7 +12,8 @@ A mobile web app for analyzing your golf backswing from video.
 - **Frame-by-frame player**: slow motion (down to ⅛×), frame stepping and one-tap jumps to address, top, impact and finish, with **drawing tools** (line, angle with degrees, circle) saved with the swing, and a **ghost overlay** of your reference swing lined up at address and timed to your key positions.
 - **Tempo ratio**: backswing vs downswing time (tour average about 3 : 1), which reads the same in slow motion.
 - **Practice mode**: film a whole range session (live camera or upload). Every swing is found, cut into its own clip and saved; in live mode the app speaks one thing to work on after each shot.
-- **Each check over time** and a **drill library** (Mayson drills linked to the checks they fix, with the ones for your recent faults first).
+- **Downswing checks** from Craig Hanson & Dr. Rob Neal's "Why 95% of Amateurs Cast and Flip at Impact" (a key coaching reference): trail shoulder down and forward into impact, trail arm reconnecting and hands staying close to the legs.
+- **Each check over time** and a **drill library** (Mayson and Hanson/Neal drills linked to the checks they fix, with the ones for your recent faults first).
 - **Reference swings**: mark any swing (for example a pro clip you have) as a reference. It stays out of your stats, and each of your swings gets a one-tap side-by-side comparison with it. Reference clips live only in your own library, never in this repo.
 - **Swing library** stored on the device (IndexedDB), with backup export/import, and optional **sync through your own home server** so phone and computer share one library.
 - **Scores tab**: snap a photo of your paper scorecard and it is read hole by hole (par, score, putts; pick your row if several players are on the card). Check and fix every number next to the photo before saving. Stats: average and best rounds, putts, doubles, a trend line, and The Scoring Method percentages with what to practise next. Rounds can also be typed in by hand.
@@ -28,6 +29,8 @@ A mobile web app for analyzing your golf backswing from video.
 | Head height | any |
 | Arm lift (hand height at the top) | any |
 | Weight shift into the trail side (lift and shift) / hip sway (classic) | face-on |
+| Trail shoulder down at impact (shoulder tilt; Craig Hanson & Dr. Rob Neal) | face-on, clip through impact |
+| Trail arm reconnects coming down (elbow and hands close to the body at delivery) | down-the-line, clip through impact |
 | Lead heel (info) | face-on |
 | Shoulder and hip turn (estimate, not scored) | face-on |
 | Posture at address, keeping spine angle | down-the-line |

@@ -175,7 +175,16 @@ export function detectPhases(frames, w, h) {
       if (finish < 0 || dur > held + 0.05) { finish = i; held = dur; }
     }
   }
-  return { address, top, mid: midIdx, torso, confidence, impact: impact > top ? impact : -1, finish, finishHeld: held, clipEnd: frames[frames.length - 1].t };
+  // Delivery: on the way down, the first frame where the hands reach the middle
+  // of the hips-to-shoulders band again (about lead arm parallel, "P6").
+  let delivery = -1;
+  if (impact > top) {
+    for (let i = top + 1; i < impact; i++) {
+      if (!valid[i]) continue;
+      if (sy[i] >= (hipY(frames[i]) + shy[i]) / 2) { delivery = i; break; }
+    }
+  }
+  return { address, top, mid: midIdx, torso, confidence, impact: impact > top ? impact : -1, delivery, finish, finishHeld: held, clipEnd: frames[frames.length - 1].t };
 }
 
 export function detectView(frame, w, h) {
@@ -625,6 +634,54 @@ export function analyzeSwing(rawFrames, opts) {
         note: rough ? 'This clip was sampled sparsely, so the ratio is approximate. Trim to just the swing for an exact reading.' : 'The ratio is the same in slow motion, so slow-mo clips work here.',
       });
     }
+  }
+
+  // --- Downswing and impact (Craig Hanson & Dr. Rob Neal, "Why 95% of Amateurs
+  // Cast and Flip at Impact"): the trail shoulder works down and forward, the
+  // trail arm reconnects to the side and the hands stay close to the legs, so
+  // the downswing is narrower than the backswing and the angle is stored.
+  // Wording is our own paraphrase. Only when the clip runs through impact.
+  const fI = phases.impact > phases.top ? frames[phases.impact] : null;
+  if (fI && fI.lm && view === 'face-on') {
+    const tS = P(fI, s.trailSh), lS = P(fI, s.leadSh);
+    const tilt = deg(Math.atan2(tS[1] - lS[1], Math.abs(tS[0] - lS[0]) || 1e-6)); // + = trail shoulder lower
+    metrics.impactShoulderTilt = tilt;
+    const st = tilt >= 24 ? 'good' : tilt >= 18 ? 'watch' : 'fix';
+    findings.push({
+      id: 'impact-tilt', title: 'Trail shoulder down at impact', value: `shoulders tilted ${r0(tilt)}°`, status: st, frame: 'impact', priority: 2,
+      target: 'about 28° with irons (tour average); amateurs who cast are nearer 17°',
+      text: st === 'good'
+        ? 'Your trail shoulder works down and under into impact, the side bend that lets you compress the ball instead of casting.'
+        : 'Your shoulders stay level into impact: the trail shoulder goes out instead of down. That widens the downswing and throws away the angle, the classic cast and flip.',
+      drill: st === 'good' ? null : 'Put your lead hand in front of your trail shoulder (or on top of your trail hand) and make slow downswings, feeling the trail shoulder move straight down first, then forward, away from your chin.',
+      overlays: [{ type: 'line', pts: [s.leadSh, s.trailSh], label: `${r0(tilt)}°`, status: st }],
+      note: 'Impact is the frame where the hands are lowest, so a sparsely sampled clip can be a frame off. Trim to just the swing for the best reading.',
+    });
+  }
+  const fD = phases.delivery > phases.top ? frames[phases.delivery] : null;
+  if (fD && fD.lm && view === 'dtl') {
+    // ball side = where the hands are at address, relative to the hips
+    const ballDir = Math.sign(mid(P(fA, L.L_WR), P(fA, L.R_WR))[0] - mid(P(fA, L.L_HIP), P(fA, L.R_HIP))[0]) || 1;
+    const sh = mid(P(fD, L.L_SH), P(fD, L.R_SH)), hp = mid(P(fD, L.L_HIP), P(fD, L.R_HIP));
+    const tDel = torsoLen(fD, w, h) || torso;
+    const lineX = (y) => hp[0] + ((sh[0] - hp[0]) * (y - hp[1])) / ((sh[1] - hp[1]) || 1e-6);
+    const el = P(fD, s.trailEl), hands = mid(P(fD, L.L_WR), P(fD, L.R_WR));
+    const elGap = ((el[0] - lineX(el[1])) * ballDir) / tDel;
+    const thigh = mid(P(fD, s.trailHip), P(fD, s.trailKnee));
+    const handGap = ((hands[0] - thigh[0]) * ballDir) / tDel;
+    Object.assign(metrics, { deliveryElbowGap: elGap, deliveryHandGap: handGap });
+    const worse = (a, b) => (['fix', 'watch', 'good'].find((x) => x === a || x === b) || a);
+    const st = worse(elGap <= 0.35 ? 'good' : elGap <= 0.5 ? 'watch' : 'fix', handGap <= 0.6 ? 'good' : handGap <= 0.8 ? 'watch' : 'fix');
+    findings.push({
+      id: 'trail-arm', title: 'Trail arm reconnects coming down', value: `elbow ${pct(Math.max(0, elGap))}, hands ${pct(Math.max(0, handGap))} of torso out from your body`, status: st, frame: 'delivery', priority: 2,
+      target: 'trail elbow back at your side and hands close to your trail thigh (the grip end brushes past the legs)',
+      text: st === 'good'
+        ? 'Your trail arm reconnects to your side and the hands come down close to your legs, so the downswing is narrower than the backswing and the angle stays stored.'
+        : 'Your trail elbow and hands work out away from your body on the way down. That gap is a speed leak: the swing gets wide, the angle is thrown early and you have to flip at impact.',
+      drill: st === 'good' ? null : 'Towel under the trail armpit: make slow downswings keeping it there to hip height, feeling the grip end brush your trail thigh and the trail forearm point at (or just outside) the ball. Pull the towel forward, not out to the side.',
+      overlays: [{ type: 'spine' }, { type: 'angle', pts: [s.trailSh, s.trailEl, s.trailWr], label: 'trail arm', status: st }],
+      note: 'Measured where the hands come back down to about hip height.',
+    });
   }
 
   if (style === 'mayson') applyMayson(findings, metrics, view);

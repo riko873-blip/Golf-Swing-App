@@ -37,7 +37,7 @@ const SCORING_METHOD = `
 </ol>`;
 
 const MAYSON = `
-<p class="muted small">From Chris Mayson's lessons with Jerome Rufin (the swing you picked as your model) and his Golf Digest and FOGOLF tips. One thought per shot on the course; save the rest for the range.</p>
+<p class="muted small">From Chris Mayson's lessons with Jerome Rufin (the swing you picked as your model) and his Golf Digest and FOGOLF tips, plus Craig Hanson and Dr. Rob Neal on the downswing. One thought per shot on the course; save the rest for the range.</p>
 <ol class="rules">
   <li><b>Wide, press, pivot.</b> Your three words: a wide takeaway, press into the lead foot to start down, then turn through.</li>
   <li><b>Short and wide backswing.</b> Lead arm stretched; stop when the turn is done. Don't add arm swing to make it longer.</li>
@@ -46,6 +46,7 @@ const MAYSON = `
   <li><b>Head between your knees.</b> Keep it centred and don't let it drift outside your knees.</li>
   <li><b>Keep your spine angle.</b> Feel a little taller and lighter going back, then squat into the ground in transition. Don't stand up through the ball (early extension).</li>
   <li><b>Finish tall on your lead foot</b>, trail heel up, and <b>hold it for 5 seconds</b>. If you can't hold it, you swung too hard.</li>
+  <li><b>Coming down: trail shoulder down, then forward</b> (Craig Hanson &amp; Dr. Rob Neal). Trail elbow back to your side, hands brushing past your thighs, and unhinge late and fast. Don't cast and flip.</li>
   <li><b>Warm-up:</b> a few swings with a towel under each armpit (the two-towel drill) to keep arms and body connected.</li>
 </ol>`;
 

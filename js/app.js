@@ -516,7 +516,7 @@ function setupTrim(box, file, r) {
 async function captureKeyImages(video, frames, phases) {
   const { seek, grab } = await getPose();
   const imgs = {}, fr = {};
-  for (const k of ['address', 'mid', 'top', 'finish']) {
+  for (const k of ['address', 'mid', 'top', 'delivery', 'impact', 'finish']) {
     const idx = phases[k];
     if (idx == null || idx < 0 || !frames[idx]) continue;
     await seek(video, frames[idx].t);
@@ -785,6 +785,17 @@ async function viewConnect(params) {
   route();
 }
 
+// Videos the coaching is based on (Erik's picks). Key references first.
+const COACH_REFS = [
+  ['★ Craig Hanson & Dr. Rob Neal: Why 95% of amateurs cast and flip at impact (trail shoulder down and forward, trail arm reconnects, hands close to the legs)', 'LiDBZTne5To'],
+  ['★ Jerome Rufin lessons with Chris Mayson (wide, press, pivot)', 'HQNKUS_BSGY'],
+  ['Jerome Rufin with Chris Mayson, lesson 2', 'nyb11lvrSP0'],
+  ['Jerome Rufin with Chris Mayson, lesson 3', 'dUIwPdZJmzs'],
+  ['Jerome Rufin with Chris Mayson, lesson 4', 'VIjwmKgtiyA'],
+  ['Jerome Rufin with Chris Mayson, lesson 5', 'G3QNDLEo2Gw'],
+  ['Jerome Rufin with Chris Mayson, short game', 'dCQYomGMq7g'],
+];
+
 async function viewSettings() {
   const est = (await navigator.storage?.estimate?.()) || {};
   const mb = (n) => (n / 1048576).toFixed(0);
@@ -794,6 +805,9 @@ async function viewSettings() {
       <label>I swing <select id="handed"><option value="right">Right-handed</option><option value="left">Left-handed</option></select></label>
       <label>Coaching style <select id="style">${Object.entries(STYLES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
       <p class="muted small">Chris Mayson: a short, wide backswing with the lead arm stretched, hips stable (no sway), head and spine steady, no lifting the arms; push into the lead foot to start down. Lift and shift: arms lift high and weight shifts into the trail side. Classic: a centered turn with a steady head.</p>
+      <details class="refs"><summary class="small">Coaching references the checks are built on</summary>
+        <ul class="small">${COACH_REFS.map(([t, id]) => `<li><a href="https://youtu.be/${id}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join('')}</ul>
+      </details>
       <label class="check"><input type="checkbox" id="keep"> Keep original videos (lets you re-check key frames later; uses more space)</label>
     </section>
     <section class="card">
