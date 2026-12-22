@@ -518,9 +518,16 @@ function showCourse(ctx, c) {
         <button class="btn primary" id="playIt">${icon('flag')} Play it now</button>
         <button class="btn" id="enterIt">✎ Enter a round</button>
       </div>
+      <button class="btn block" id="watchIt">${icon('flag')} Send to watch</button>
+      <p class="muted small" id="watchMsg" role="status"></p>
     </div>`;
     $('#tee')?.addEventListener('change', (e) => { tee = tees[+e.target.value]; draw(); });
     $('#playIt').onclick = async () => { await db.putRound(roundFromCourse(c, tee, 'playing')); viewPlay(ctx); };
+    $('#watchIt').onclick = async () => {
+      const msg = $('#watchMsg');
+      msg.textContent = 'Sending…';
+      try { await sync.sendCourseToWatch(roundFromCourse(c, tee, 'blank')); msg.textContent = 'Ready. On the watch, choose Get courses to download it.'; } catch (e) { msg.textContent = `⚠️ ${e.message}`; }
+    };
     $('#enterIt').onclick = () => { draft = roundFromCourse(c, tee, 'done'); location.hash = '#/round/new'; };
     $('#printIt').onclick = (e) => { e.preventDefault(); cardDraft = roundFromCourse(c, tee, 'blank'); location.hash = '#/card?course=1'; };
   };

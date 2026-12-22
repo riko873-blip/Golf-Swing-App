@@ -11,9 +11,11 @@ and needs the Anthropic SDK plus an API key (see scorecard.py).
 All /api requests need the header  Authorization: Bearer YOUR-SECRET
 
 A Garmin watch can add finished rounds with POST /api/watch/rounds, using its
-own code (--watch-token). That code cannot read, change or delete anything.
+own code (--watch-token), and read the courses you sent to it from the app with
+GET /api/watch/courses. That code cannot read or change anything else.
 """
 import argparse
+import hashlib
 import hmac
 import json
 import mimetypes
@@ -37,6 +39,7 @@ KEY_RE = re.compile(r"^[A-Za-z0-9_:-]{1,200}$")
 MAX_BODY = 2 * 1024 ** 3  # 2 GB per upload
 MAX_IMAGE = 15 * 1024 ** 2
 MAX_WATCH_BODY = 32 * 1024
+MAX_WATCH_COURSES = 10
 WATCH_ID_RE = re.compile(r"w[0-9]{9,11}")
 # Course search and scorecards: OpenGolfAPI (free, no key; data ODbL, OpenStreetMap contributors)
 COURSE_API = os.environ.get("GSC_COURSE_API", "https://api.opengolfapi.org/api/v1/courses")
@@ -126,6 +129,20 @@ class Store:
                 del t[rid]
                 self._write_atomic(self.tomb_path(kind), [json.dumps(t).encode()])
 
+    def watch_courses(self):
+        try:
+            with open(os.path.join(self.root, "watch-courses.json")) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return []
+
+    def add_watch_course(self, course):
+        """Newest first; sending the same course and tee again replaces it."""
+        with LOCK:
+            rest = [c for c in self.watch_courses() if c["cid"] != course["cid"]]
+            data = json.dumps(([course] + rest)[:MAX_WATCH_COURSES]).encode()
+            self._write_atomic(os.path.join(self.root, "watch-courses.json"), [data])
+
     def add_new(self, kind, rid, data):
         """Save a record only if this id was never used. Returns False if it
         exists or was deleted, so a repeat send cannot undo later edits."""
@@ -156,8 +173,37 @@ def _whole(v, lo, hi, what):
     return v
 
 
-def round_from_watch(d):
-    """Check a round sent by the watch and turn it into an app round record.
+def _text(v, limit):
+    return " ".join(v.split())[:limit] if isinstance(v, str) else ""
+
+
+def _number(v, lo, hi):
+    ok = isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi
+    return v if ok else None
+
+
+def course_for_watch(d):
+    """Check a course and tee sent from the app for use on the watch."""
+    if not isinstance(d, dict):
+        raise ValueError("Bad course")
+    name, course_id, tees = _text(d.get("course"), 80), d.get("courseId"), _text(d.get("tees"), 40)
+    if not name:
+        raise ValueError("The course needs a name")
+    if not isinstance(course_id, str) or not COURSE_ID_RE.match(course_id):
+        raise ValueError("Bad course id")
+    holes = d.get("holes")
+    if not isinstance(holes, list) or len(holes) not in (9, 18) or not all(isinstance(h, dict) for h in holes):
+        raise ValueError("A course needs 9 or 18 holes")
+    return {"cid": hashlib.sha256(("%s|%s" % (course_id, tees)).encode()).hexdigest()[:12],
+            "courseId": course_id, "course": name, "place": _text(d.get("place"), 80), "tees": tees,
+            "rating": _number(d.get("rating"), 20, 90), "slope": _number(d.get("slope"), 55, 155),
+            "holes": [{"par": _whole(h.get("par"), 3, 6, "par"), "yds": _whole(h.get("yds") or 0, 0, 999, "yards"),
+                       "hcp": _whole(h.get("hcp") or 0, 0, 18, "handicap")} for h in holes]}
+
+
+def round_from_watch(d, courses=()):
+    """Check a round sent by the watch and turn it into an app round record,
+    with the details of its course if it is one of `courses`.
     Raises ValueError if anything is out of range."""
     if not isinstance(d, dict) or d.get("v") != 1:
         raise ValueError("Unknown round format")
@@ -189,8 +235,21 @@ def round_from_watch(d):
             raise ValueError("Putts and penalties do not fit the score")
         out.append({"par": par, "score": score, "putts": putts, "sz": "", "down": "",
                     "pen": pen, "fw": fw if score and par > 3 else ""})
-    return {"id": rid, "createdAt": started * 1000, "updatedAt": int(time.time() * 1000), "date": date,
-            "course": "", "tees": "", "holes": out, "status": "done", "source": "watch", "gear": 1}
+    first = _whole(d.get("first", 1), 1, 10, "first hole")  # 10 when only the back nine was played
+    if first not in (1, 10):
+        raise ValueError("Bad value for first hole")
+    rec = {"id": rid, "createdAt": started * 1000, "updatedAt": int(time.time() * 1000), "date": date,
+           "course": _text(d.get("course"), 80), "tees": _text(d.get("tees"), 40), "holes": out,
+           "status": "done", "source": "watch", "gear": 1}
+    c = next((c for c in courses if c["cid"] == d.get("cid")), None)
+    part = c["holes"][first - 1:first - 1 + len(out)] if c else []
+    if c and len(part) == len(out):
+        rec.update({k: c[k] for k in ("course", "courseId", "place", "tees")})
+        if len(out) == len(c["holes"]):  # rating and slope are for the whole course
+            rec.update(rating=c["rating"], slope=c["slope"])
+        for hole, known in zip(out, part):
+            hole.update(yds=known["yds"], hcp=known["hcp"])
+    return rec
 
 
 JOBS = {}
@@ -282,7 +341,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not 0 < n <= MAX_WATCH_BODY:
             return self.fail(400, "Send one round")
         try:
-            rec = round_from_watch(json.loads(self.rfile.read(n)))
+            rec = round_from_watch(json.loads(self.rfile.read(n)), self.store.watch_courses())
         except (ValueError, RecursionError) as e:
             return self.fail(400, str(e))
         added = self.store.add_new("rounds", rec["id"], json.dumps(rec).encode())
@@ -330,9 +389,16 @@ class Handler(SimpleHTTPRequestHandler):
             if not self.static_allowed():
                 return self.send_error(404)
             return super().do_GET()
+        p, qs = self.route()
+        if p == ["watch", "courses"]:
+            if self.watch_authed():  # short keys and flat lists keep it small for the watch
+                self.send_json({"courses": [
+                    {"cid": c["cid"], "n": c["course"], "t": c["tees"],
+                     **{k: [h[k] for h in c["holes"]] for k in ("par", "yds", "hcp")}}
+                    for c in self.store.watch_courses()]})
+            return
         if not self.authed():
             return
-        p, qs = self.route()
         st = self.store
         if p == ["ping"]:
             return self.send_json({"ok": True})
@@ -417,6 +483,11 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.fail(400, "Record id mismatch")
                 st.put(p[0], p[1], data)
                 return self.send_json({"ok": True})
+            if p == ["watch-courses"]:
+                if int(self.headers.get("Content-Length") or 0) > MAX_WATCH_BODY:
+                    return self.fail(400, "Send one course")
+                st.add_watch_course(course_for_watch(json.loads(b"".join(self.body_iter()))))
+                return self.send_json({"ok": True})
             if len(p) == 2 and p[0] == "blobs" and KEY_RE.match(p[1]):
                 path = st.blob_path(p[1])
                 st._write_atomic(path, self.body_iter())
@@ -473,7 +544,7 @@ def main():
     ap.add_argument("--app", default=os.environ.get("GSC_APP", os.path.dirname(here)), help="folder with index.html")
     ap.add_argument("--token", default=os.environ.get("GSC_TOKEN"), help="access code the app must send")
     ap.add_argument("--watch-token", default=os.environ.get("GSC_WATCH_TOKEN"),
-                    help="separate code that lets a watch add rounds and nothing else (optional)")
+                    help="separate code that lets a watch add rounds and read its courses, nothing else (optional)")
     ap.add_argument("--allow-origin", action="append", default=None,
                     help="extra web origins allowed to sync (default: https://riko873-blip.github.io)")
     a = ap.parse_args()

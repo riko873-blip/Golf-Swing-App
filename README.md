@@ -52,7 +52,7 @@ It installs a `golf-swing-coach` systemd service bound to localhost, publishes i
 
 ### Rounds from a Garmin watch
 
-A watch app can add finished rounds with `POST /api/watch/rounds`. It uses its own code (`GSC_WATCH_TOKEN`, created by the installer in `~/.config/golf-swing-coach.env`), which can only add rounds: it cannot read, change or delete anything. Sending the same round twice keeps the first copy, so later edits in the app are safe. Without a watch code the endpoint is off.
+A watch app can add finished rounds with `POST /api/watch/rounds`. It uses its own code (`GSC_WATCH_TOKEN`, created by the installer in `~/.config/golf-swing-coach.env`), which can only add rounds and read the courses you send to the watch: it cannot read, change or delete anything else. To play a course on the watch, find it on the Play tab, pick the tees and tap **Send to watch**; the finished round comes back with that course, its yardages and its rating. Sending the same round twice keeps the first copy, so later edits in the app are safe. Without a watch code the endpoint is off.
 
 ### Scorecard reading
 

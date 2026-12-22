@@ -96,6 +96,46 @@ class WatchRounds(unittest.TestCase):
         r["holes"][8] = {"par": 4, "score": 0, "putts": 0, "pen": 0, "fw": ""}
         self.assertEqual(self.call("POST", "watch/rounds", body=r)[0], 200)
 
+    def course(self, n=18, **kw):
+        return {"courseId": "abc-1", "course": "Test Links", "place": "Regina", "tees": "White", "rating": 70.1, "slope": 121,
+                "holes": [{"par": 4, "yds": 300 + i, "hcp": i + 1} for i in range(n)], **kw}
+
+    def test_course_goes_to_the_watch_and_comes_back_with_the_round(self):
+        self.assertEqual(self.call("PUT", "watch-courses", APP, self.course()), (200, {"ok": True}))
+        got = self.call("GET", "watch/courses")[1]["courses"]
+        self.assertEqual((len(got), got[0]["n"], got[0]["t"], got[0]["yds"][17]), (1, "Test Links", "White", 317))
+        holes = [dict(a_round()["holes"][0]) for _ in range(18)]
+        self.call("POST", "watch/rounds", body=a_round(cid=got[0]["cid"], holes=holes))
+        rec = self.call("GET", "rounds/w1766420000", APP)[1]
+        self.assertEqual((rec["course"], rec["courseId"], rec["tees"], rec["rating"], rec["slope"]),
+                         ("Test Links", "abc-1", "White", 70.1, 121))
+        self.assertEqual((rec["holes"][9]["yds"], rec["holes"][9]["hcp"]), (309, 10))
+
+    def test_back_nine_gets_its_own_yardages_and_no_18_hole_rating(self):
+        self.call("PUT", "watch-courses", APP, self.course())
+        cid = self.call("GET", "watch/courses")[1]["courses"][0]["cid"]
+        self.call("POST", "watch/rounds", body=a_round(cid=cid, first=10))
+        rec = self.call("GET", "rounds/w1766420000", APP)[1]
+        self.assertEqual((rec["course"], rec["holes"][0]["yds"], rec.get("rating")), ("Test Links", 309, None))
+
+    def test_round_on_a_course_no_longer_listed_keeps_its_name(self):
+        self.call("POST", "watch/rounds", body=a_round(cid="gone", course="Old Course", tees="Blue"))
+        rec = self.call("GET", "rounds/w1766420000", APP)[1]
+        self.assertEqual((rec["course"], rec["tees"]), ("Old Course", "Blue"))
+
+    def test_course_list_limits_and_access(self):
+        for i in range(12):
+            self.call("PUT", "watch-courses", APP, self.course(courseId="c-%d" % i))
+        self.call("PUT", "watch-courses", APP, self.course(courseId="c-5"))
+        got = self.call("GET", "watch/courses")[1]["courses"]
+        self.assertEqual((len(got), len({c["cid"] for c in got})), (10, 10))
+        self.assertEqual(self.call("PUT", "watch-courses", WATCH, self.course())[0], 401)
+        self.assertEqual(self.call("GET", "watch/courses", APP)[0], 401)
+        for bad in (self.course(7), self.course(course=""), self.course(courseId="../x"), self.course(holes=[1] * 9), []):
+            self.assertEqual(self.call("PUT", "watch-courses", APP, bad)[0], 400)
+        for first in (1.0, 5, "1", True):
+            self.assertEqual(self.call("POST", "watch/rounds", body=a_round(first=first))[0], 400)
+
 
 if __name__ == "__main__":
     unittest.main()

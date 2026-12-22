@@ -39,7 +39,7 @@ CFG
   chmod 600 "$ENV_FILE"
 fi
 
-# A separate code for the Garmin watch: it can add rounds and nothing else.
+# A separate code for the Garmin watch: it can add rounds and read the courses sent to it.
 if ! grep -q '^GSC_WATCH_TOKEN=' "$ENV_FILE"; then
   echo "GSC_WATCH_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')" >> "$ENV_FILE"
 fi

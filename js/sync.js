@@ -181,6 +181,13 @@ export const searchCourses = (q, state = '', geo = null) => {
 };
 export const getCourse = (id) => courseGet(enc(id));
 
+// Put a course and tee on the list the Garmin watch downloads.
+export async function sendCourseToWatch({ course, courseId, place, tees, rating, slope, holes }) {
+  if (!cfg.enabled) throw new SyncError('Connect to your home server (Settings) to send courses to the watch.');
+  const body = { course, courseId, place, tees, rating, slope, holes: holes.map(({ par, yds, hcp }) => ({ par, yds, hcp })) };
+  await api('watch-courses', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+}
+
 // Read a photo of a paper scorecard on the home server (which asks Claude).
 export async function readScorecard(blob, onProgress) {
   if (!cfg.enabled) throw new SyncError('Connect to your home server (Settings) to read scorecards automatically.');
