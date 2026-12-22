@@ -163,6 +163,26 @@ export function roundStats(rounds) {
 // Percentage of true values, once there are at least 9 (fairways and greens come from watch rounds).
 const pct = (xs) => (xs.length >= 9 ? Math.round((100 * xs.filter(Boolean).length) / xs.length) : null);
 
+// ---------- club distances, from shots measured on the watch
+const CLUB_NAMES = { D: 'Driver', '3W': '3 wood', '3H': '3 hybrid', '4I': '4 iron', '5I': '5 iron', '6I': '6 iron', '7I': '7 iron', '8I': '8 iron', '9I': '9 iron', PW: 'PW', 50: '50°', 54: '54°', 58: '58°' };
+const CLUB_ORDER = ['D', '3W', '3H', '4I', '5I', '6I', '7I', '8I', '9I', 'PW', '50', '54', '58'];
+export function clubDistances(rounds) {
+  const newest = [...rounds].sort((a, b) => b.createdAt - a.createdAt);
+  return CLUB_ORDER.map((club) => {
+    const all = newest.flatMap((r) => [...(r.shots || [])].reverse()).filter((s) => s.club === club);
+    const good = all.filter((s) => !s.mishit).slice(0, 20).map((s) => s.yds);
+    return { club, name: CLUB_NAMES[club], n: good.length, avg: good.length >= 3 ? Math.round(sum(good) / good.length) : null, max: good.length ? Math.max(...good) : null, mishits: all.filter((s) => s.mishit).length };
+  }).filter((c) => c.n || c.mishits);
+}
+function clubsCard(rounds) {
+  const cs = clubDistances(rounds);
+  if (!cs.length) return '';
+  return `<section class="card"><h2>Club distances</h2>
+    <div class="table-wrap"><table class="card-grid"><thead><tr><th>Club</th><th>Average</th><th>Longest</th><th>Shots</th><th>Mishits</th></tr></thead>
+    <tbody>${cs.map((c) => `<tr><th>${c.name}</th><td>${c.avg ?? '–'}</td><td>${c.max ?? '–'}</td><td>${c.n}</td><td>${c.mishits || ''}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted small">Yards, from your last 20 good shots with each club. Averages start at 3 shots, and mishits are left out.</p></section>`;
+}
+
 function sparkline(points) {
   if (points.length < 2) return '';
   const W = 320, H = 80, P = 10;
@@ -235,6 +255,7 @@ export async function viewScores(ctx) {
     <p class="muted small">Take a photo of your paper scorecard. The app reads every hole, then you check it and fix anything before saving.${sync.state.enabled ? '' : ' Reading needs the home server, so connect it in Settings first; until then you can type the scores in.'}</p>
     <div id="scanStatus"></div>
     ${statsCard(s)}
+    ${clubsCard(rounds)}
     ${rounds.length ? `<h2>Rounds</h2><ul class="swing-list">${rounds.map((r) => roundItem(r)).join('')}</ul>` : `<div class="card empty"><h2>No rounds yet</h2><p>Scan your last scorecard, type one in, or start a round on the Play tab.</p></div>`}
   </main>${navBar('scores')}`;
   ctx.wireSyncBtn();

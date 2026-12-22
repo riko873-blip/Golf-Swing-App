@@ -185,6 +185,22 @@ def _number(v, lo, hi):
     return v if ok else None
 
 
+WATCH_CLUBS = ("D", "3W", "3H", "4I", "5I", "6I", "7I", "8I", "9I", "PW", "50", "54", "58")
+
+
+def shots_from_watch(shots, holes):
+    """Measured shots: hole, club, yards and whether it was a mishit. No positions."""
+    if not isinstance(shots, list) or len(shots) > 150:
+        raise ValueError("Bad shot list")
+    out = []
+    for s in shots:
+        if not isinstance(s, dict) or s.get("c") not in WATCH_CLUBS:
+            raise ValueError("Bad shot")
+        out.append({"hole": _whole(s.get("h"), 1, holes, "shot hole"), "club": s["c"],
+                    "yds": _whole(s.get("y"), 1, 450, "shot yards"), "mishit": bool(_whole(s.get("m", 0), 0, 1, "mishit"))})
+    return out
+
+
 def course_for_watch(d):
     """Check a course and tee sent from the app for use on the watch."""
     if not isinstance(d, dict):
@@ -234,7 +250,7 @@ def round_from_watch(d, courses=()):
         fw = h.get("fw", "")
         if fw not in ("", "y", "n"):
             raise ValueError("Bad value for fairway")
-        if score and putts + pen >= score:
+        if putts + pen > score:
             raise ValueError("Putts and penalties do not fit the score")
         out.append({"par": par, "score": score, "putts": putts, "sz": "", "down": "",
                     "pen": pen, "fw": fw if score and par > 3 else ""})
@@ -244,6 +260,8 @@ def round_from_watch(d, courses=()):
     rec = {"id": rid, "createdAt": started * 1000, "updatedAt": int(time.time() * 1000), "date": date,
            "course": _text(d.get("course"), 80), "tees": _text(d.get("tees"), 40), "holes": out,
            "status": "done", "source": "watch", "gear": 1}
+    if "shots" in d:
+        rec["shots"] = shots_from_watch(d["shots"], len(out))
     c = next((c for c in courses if c["cid"] == d.get("cid")), None)
     part = c["holes"][first - 1:first - 1 + len(out)] if c else []
     if c and len(part) == len(out):

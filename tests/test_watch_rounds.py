@@ -87,11 +87,19 @@ class WatchRounds(unittest.TestCase):
         hole = a_round()["holes"][0]
         bad = [[], a_round(v=2), a_round(id="../x"), a_round(id="w1766420000\n"), a_round(date="2025-13-01"), a_round(date=None),
                a_round(started="x"), a_round(holes=[]), a_round(holes=[hole] * 10), a_round(holes=[1] * 9)]
-        for k, v in [("par", 9), ("score", -1), ("score", True), ("putts", 5), ("pen", 99), ("fw", "z"), ("fw", [])]:
+        for k, v in [("par", 9), ("score", -1), ("score", True), ("putts", 6), ("pen", 99), ("fw", "z"), ("fw", [])]:
             bad.append(a_round(holes=[{**hole, k: v}] * 9))
         for b in bad:
             self.assertEqual(self.call("POST", "watch/rounds", body=b)[0], 400, b)
         self.assertEqual(self.call("GET", "rounds", APP)[1]["rounds"], [])
+
+    def test_shots_are_saved_without_positions(self):
+        self.call("POST", "watch/rounds", body=a_round(shots=[{"h": 9, "c": "7I", "y": 152, "m": 1, "la": 51.07}]))
+        self.assertEqual(self.call("GET", "rounds/w1766420000", APP)[1]["shots"],
+                         [{"hole": 9, "club": "7I", "yds": 152, "mishit": True}])
+        ok = {"h": 1, "c": "D", "y": 240}
+        for bad in ("x", [1], [ok] * 151, [{**ok, "h": 10}], [{**ok, "c": "2I"}], [{**ok, "c": []}], [{**ok, "y": 0}], [{**ok, "m": 2}]):
+            self.assertEqual(self.call("POST", "watch/rounds", body=a_round(shots=bad))[0], 400, bad)
 
     def test_unplayed_holes_are_allowed(self):
         r = a_round()
