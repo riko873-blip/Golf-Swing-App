@@ -109,6 +109,10 @@ test('down-the-line checks the setup only', () => {
   const ok = run(setup(40, 1));
   assert.equal(ok.view, 'dtl');
   assert.deepEqual(['putt-posture', 'putt-hang', 'putt-eyes'].map((id) => status(ok, id)), ['good', 'good', 'info']);
+  // the hidden arm is often misread: it must not move the result
+  const guess = setup(40, 1);
+  for (const f of guess) { f.lm[15][0] -= 0.1; f.lm[15][3] = 0.4; f.lm[13][3] = 0.4; }
+  assert.equal(status(run(guess), 'putt-hang'), 'good');
   assert.equal(status(run(setup(16, 1), { view: 'dtl' }), 'putt-posture'), 'fix');
   assert.equal(status(run(setup(40, 9)), 'putt-hang'), 'fix');
 });

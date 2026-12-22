@@ -315,7 +315,11 @@ function setupChecks(frames, tr, unit, { width: w, height: h, phases: given }) {
   const f = frames[i];
   if (!f?.lm) return { error: 'Could not find your putting setup in this video. Film from behind the ball along the target line, whole body in view, and stay still over the ball for a second.' };
   const P = (ids) => ids.map((k) => px(f, k, w, h)).reduce((a, p) => [a[0] + p[0] / ids.length, a[1] + p[1] / ids.length], [0, 0]);
-  const hands = P([L.L_WR, L.R_WR]), sh = P([L.L_SH, L.R_SH]), hips = P([L.L_HIP, L.R_HIP]), eyes = P(EYES);
+  // The far arm is hidden behind the near one and its wrist is mostly a guess,
+  // so use only the arm the camera sees.
+  const seen = (el, wr) => (f.lm[el][3] ?? 1) + (f.lm[wr][3] ?? 1);
+  const [nearSh, nearWr] = seen(L.L_EL, L.L_WR) > seen(L.R_EL, L.R_WR) ? [L.L_SH, L.L_WR] : [L.R_SH, L.R_WR];
+  const hands = P([nearWr]), sh = P([nearSh]), hips = P([L.L_HIP, L.R_HIP]), eyes = P(EYES);
   const ball = Math.sign(hands[0] - hips[0]) || 1; // which way the ball is
   const tilt = spineTilt(f, w, h);
   const reach = ((hands[0] - sh[0]) * ball) / unit, eyeOut = ((eyes[0] - hands[0]) * ball) / unit;
@@ -338,7 +342,7 @@ function setupChecks(frames, tr, unit, { width: w, height: h, phases: given }) {
       target: 'hands hanging almost directly under your shoulders',
       text: st === 'good' ? 'Your hands hang under your shoulders, so the putter can swing without your arms steering it.' : reach > 0 ? 'You are reaching for the ball. With the hands out in front, the arms have to hold the putter up and the stroke curves more.' : 'Your hands are tucked in close to your body, so there is little room for the arms to swing.',
       drill: st === 'good' ? null : 'Get into your posture without a putter and let your arms go limp. Clap your hands together where they hang, and take your grip there.',
-      overlays: [{ type: 'vline', ptMid: [L.L_SH, L.R_SH], label: 'under shoulders' }, { type: 'point', ptMid: [L.L_WR, L.R_WR] }],
+      overlays: [{ type: 'vline', pt: nearSh, label: 'under shoulders' }, { type: 'point', pt: nearWr }],
     });
   }
   findings.push({
