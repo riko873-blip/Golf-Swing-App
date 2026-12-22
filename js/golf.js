@@ -150,12 +150,17 @@ export function roundStats(rounds) {
     anyPutts: rp.length > 0,
     szPct: sz.length >= 9 ? Math.round((100 * sz.filter((h) => h.sz === 'y').length) / sz.length) : null,
     downPct: dn.length >= 9 ? Math.round((100 * dn.filter((h) => h.down === 'y').length) / dn.length) : null,
-    penalties: holes.filter((h) => h.sz === 'o').length,
+    penalties: holes.filter((h) => h.sz === 'o' || h.pen > 0).length,
+    fwPct: pct(holes.filter((h) => h.fw).map((h) => h.fw === 'y')),
+    girPct: pct(holes.filter((h) => h.pen != null && h.score > 0).map((h) => h.score - h.putts <= h.par - 2)),
     doubles: avg(done.slice(0, 5).map((r) => r.holes.filter((h) => h.score >= h.par + 2).length)),
     hcp: handicapEstimate(done),
     trend: done.slice(0, 12).reverse().map((r) => ({ id: r.id, toPar: toPar(r), score: total(r), n: r.holes.length, date: r.date, course: r.course })),
   };
 }
+
+// Percentage of true values, once there are at least 9 (fairways and greens come from watch rounds).
+const pct = (xs) => (xs.length >= 9 ? Math.round((100 * xs.filter(Boolean).length) / xs.length) : null);
 
 function sparkline(points) {
   if (points.length < 2) return '';
@@ -188,6 +193,7 @@ function statsCard(s) {
       ${tile(s.avg18, 'avg 18 (last 5)')}${tile(s.best18, 'best 18')}${tile(s.avg9, 'avg 9 (last 5)')}${tile(s.best9, 'best 9')}
       ${tile(s.putts18, 'putts / 18')}${tile(s.szPct != null ? `${s.szPct}%` : null, 'zone in reg.')}${tile(s.downPct != null ? `${s.downPct}%` : null, 'down in 3')}
       ${tile(s.hcp, 'handicap (est.)')}${tile(s.doubles, 'doubles+ / round')}${tile(s.penalties || null, 'penalties (10 rds)')}
+      ${tile(s.fwPct != null ? `${s.fwPct}%` : null, 'fairways hit')}${tile(s.girPct != null ? `${s.girPct}%` : null, 'greens in reg.')}
     </div>
     ${sparkline(s.trend)}
     ${tip ? `<p class="small"><b>Practice next:</b> ${tip}</p>` : ''}

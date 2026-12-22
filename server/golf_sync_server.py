@@ -9,6 +9,9 @@ and needs the Anthropic SDK plus an API key (see scorecard.py).
     python3 golf_sync_server.py --token YOUR-SECRET --data ~/golf-swings
 
 All /api requests need the header  Authorization: Bearer YOUR-SECRET
+
+A Garmin watch can add finished rounds with POST /api/watch/rounds, using its
+own code (--watch-token). That code cannot read, change or delete anything.
 """
 import argparse
 import hmac
@@ -33,6 +36,8 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 KEY_RE = re.compile(r"^[A-Za-z0-9_:-]{1,200}$")
 MAX_BODY = 2 * 1024 ** 3  # 2 GB per upload
 MAX_IMAGE = 15 * 1024 ** 2
+MAX_WATCH_BODY = 32 * 1024
+WATCH_ID_RE = re.compile(r"w[0-9]{9,11}")
 # Course search and scorecards: OpenGolfAPI (free, no key; data ODbL, OpenStreetMap contributors)
 COURSE_API = os.environ.get("GSC_COURSE_API", "https://api.opengolfapi.org/api/v1/courses")
 COURSE_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
@@ -121,6 +126,15 @@ class Store:
                 del t[rid]
                 self._write_atomic(self.tomb_path(kind), [json.dumps(t).encode()])
 
+    def add_new(self, kind, rid, data):
+        """Save a record only if this id was never used. Returns False if it
+        exists or was deleted, so a repeat send cannot undo later edits."""
+        with LOCK:
+            if os.path.exists(self.record_path(kind, rid)) or rid in self.tombstones(kind):
+                return False
+            self._write_atomic(self.record_path(kind, rid), [data])
+            return True
+
     def delete(self, kind, rid):
         with LOCK:
             try:
@@ -134,6 +148,49 @@ class Store:
             t = self.tombstones(kind)
             t[rid] = int(time.time() * 1000)
             self._write_atomic(self.tomb_path(kind), [json.dumps(t).encode()])
+
+
+def _whole(v, lo, hi, what):
+    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+        raise ValueError("Bad value for " + what)
+    return v
+
+
+def round_from_watch(d):
+    """Check a round sent by the watch and turn it into an app round record.
+    Raises ValueError if anything is out of range."""
+    if not isinstance(d, dict) or d.get("v") != 1:
+        raise ValueError("Unknown round format")
+    rid = d.get("id")
+    if not isinstance(rid, str) or not WATCH_ID_RE.fullmatch(rid):
+        raise ValueError("Bad round id")
+    started = _whole(d.get("started"), 1_600_000_000, 4_102_444_800, "started")
+    date = d.get("date")
+    try:
+        if time.strftime("%Y-%m-%d", time.strptime(date, "%Y-%m-%d")) != date:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ValueError("Bad value for date") from None
+    holes = d.get("holes")
+    if not isinstance(holes, list) or len(holes) not in (9, 18):
+        raise ValueError("A round needs 9 or 18 holes")
+    out = []
+    for h in holes:
+        if not isinstance(h, dict):
+            raise ValueError("Bad hole")
+        par = _whole(h.get("par"), 3, 6, "par")
+        score = _whole(h.get("score"), 0, 30, "score")  # 0 = hole not played
+        putts = _whole(h.get("putts"), 0, 15, "putts")
+        pen = _whole(h.get("pen"), 0, 15, "penalties")
+        fw = h.get("fw", "")
+        if fw not in ("", "y", "n"):
+            raise ValueError("Bad value for fairway")
+        if score and putts + pen >= score:
+            raise ValueError("Putts and penalties do not fit the score")
+        out.append({"par": par, "score": score, "putts": putts, "sz": "", "down": "",
+                    "pen": pen, "fw": fw if score and par > 3 else ""})
+    return {"id": rid, "createdAt": started * 1000, "updatedAt": int(time.time() * 1000), "date": date,
+            "course": "", "tees": "", "holes": out, "status": "done", "source": "watch", "gear": 1}
 
 
 JOBS = {}
@@ -169,6 +226,7 @@ class Handler(SimpleHTTPRequestHandler):
     server_version = "GolfSwingCoach/1"
     store: Store = None
     token = ""
+    watch_token = ""
     origins = set()
 
     def __init__(self, *a, **kw):
@@ -207,6 +265,28 @@ class Handler(SimpleHTTPRequestHandler):
         if not ok:
             self.fail(401, "Wrong or missing access code")
         return ok
+
+    def watch_authed(self):
+        got = self.headers.get("Authorization", "")
+        ok = bool(self.watch_token) and got.startswith("Bearer ") and hmac.compare_digest(
+            got[7:].encode(), self.watch_token.encode())
+        if not ok:
+            self.fail(401, "Wrong or missing watch code")
+        return ok
+
+    def add_watch_round(self):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = 0
+        if not 0 < n <= MAX_WATCH_BODY:
+            return self.fail(400, "Send one round")
+        try:
+            rec = round_from_watch(json.loads(self.rfile.read(n)))
+        except (ValueError, RecursionError) as e:
+            return self.fail(400, str(e))
+        added = self.store.add_new("rounds", rec["id"], json.dumps(rec).encode())
+        return self.send_json({"ok": True, "added": added})
 
     def body_iter(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -350,9 +430,11 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if not self.path.startswith("/api/"):
             return self.send_error(405)
+        p, _ = self.route()
+        if p == ["watch", "rounds"]:  # the watch has its own, add-only code
+            return self.add_watch_round() if self.watch_authed() else None
         if not self.authed():
             return None
-        p, _ = self.route()
         if p == ["scorecard"]:
             n = int(self.headers.get("Content-Length") or 0)
             if not 0 < n <= MAX_IMAGE:
@@ -390,13 +472,18 @@ def main():
     ap.add_argument("--data", default=os.environ.get("GSC_DATA", "~/golf-swings"))
     ap.add_argument("--app", default=os.environ.get("GSC_APP", os.path.dirname(here)), help="folder with index.html")
     ap.add_argument("--token", default=os.environ.get("GSC_TOKEN"), help="access code the app must send")
+    ap.add_argument("--watch-token", default=os.environ.get("GSC_WATCH_TOKEN"),
+                    help="separate code that lets a watch add rounds and nothing else (optional)")
     ap.add_argument("--allow-origin", action="append", default=None,
                     help="extra web origins allowed to sync (default: https://riko873-blip.github.io)")
     a = ap.parse_args()
     if not a.token or len(a.token) < 8:
         sys.exit("Set an access code of 8+ characters with --token or GSC_TOKEN.")
+    if a.watch_token and (len(a.watch_token) < 16 or a.watch_token == a.token):
+        sys.exit("The watch code must be 16+ characters and different from the access code.")
     Handler.store = Store(a.data)
     Handler.token = a.token
+    Handler.watch_token = a.watch_token or ""
     Handler.app_dir = os.path.abspath(a.app)
     Handler.origins = set(a.allow_origin or os.environ.get("GSC_ORIGINS", "https://riko873-blip.github.io").split(","))
     srv = ThreadingHTTPServer((a.host, a.port), Handler)

@@ -50,6 +50,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/riko873-blip/Golf-Swing-App/
 
 It installs a `golf-swing-coach` systemd service bound to localhost, publishes it on your tailnet with `tailscale serve` (HTTPS), and prints the address and access code. Open that address on each device, then in **Settings → Sync with home server** enter the access code. Re-run the script to update. Data lives in `/mnt/storage/golf-swings` when that drive exists, otherwise `~/golf-swings`. The app is always published on its own HTTPS port (https://<pi>:8787); the script never touches the main tailnet address or other `tailscale serve` entries, and re-running it only updates the app.
 
+### Rounds from a Garmin watch
+
+A watch app can add finished rounds with `POST /api/watch/rounds`. It uses its own code (`GSC_WATCH_TOKEN`, created by the installer in `~/.config/golf-swing-coach.env`), which can only add rounds: it cannot read, change or delete anything. Sending the same round twice keeps the first copy, so later edits in the app are safe. Without a watch code the endpoint is off.
+
 ### Scorecard reading
 
 Reading a scorecard photo runs on the home server, so nothing leaves your home. Set it up once on the Pi with `bash ~/Golf-Swing-App/server/setup-local-reader.sh`: it runs [Ollama](https://ollama.com) in Docker (localhost only, capped at 4 GB RAM) with the free `qwen2.5vl:3b` vision model (about 3 GB). A card takes a minute or more on a Pi 5; the app waits and then shows every number next to the photo for you to check.

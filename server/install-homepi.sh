@@ -39,6 +39,11 @@ CFG
   chmod 600 "$ENV_FILE"
 fi
 
+# A separate code for the Garmin watch: it can add rounds and nothing else.
+if ! grep -q '^GSC_WATCH_TOKEN=' "$ENV_FILE"; then
+  echo "GSC_WATCH_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')" >> "$ENV_FILE"
+fi
+
 # Optional scorecard reading: Anthropic SDK in a private folder (nothing system-wide).
 PYLIB="$HOME/.local/share/golf-swing-coach/pylib"
 # Use the system pip if there is one, otherwise a throwaway venv's pip (no sudo needed).
