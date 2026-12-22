@@ -1,0 +1,93 @@
+{
+  "2ca4e04e-7b0b-4548-a5ec-ec621687c1e5": {
+    "source": "https://www.calgary.ca/CSPS/Recreation/Documents/Golf-courses/Confederation-park-scorecard.pdf", "par_total": 36,
+    "tees": [
+      {"tee_name": "Blue", "gender": "male", "yardage": 3203, "course_rating": 35.0, "slope": 123},
+      {"tee_name": "Blue", "gender": "female", "yardage": 3203, "course_rating": 38.0, "slope": 134},
+      {"tee_name": "White", "gender": "male", "yardage": 2991, "course_rating": 34.2, "slope": 116},
+      {"tee_name": "White", "gender": "female", "yardage": 2991, "course_rating": 36.9, "slope": 128},
+      {"tee_name": "Green", "gender": "male", "yardage": 2877, "course_rating": 33.6, "slope": 114},
+      {"tee_name": "Green", "gender": "female", "yardage": 2877, "course_rating": 36.1, "slope": 128}
+    ],
+    "holes_data": [
+      {"number": 1, "par": 4, "handicap_index": 5, "yardages": {"blue": 326, "white": 326, "green": 326}, "par_female": 4, "handicap_index_female": 3},
+      {"number": 2, "par": 4, "handicap_index": 8, "yardages": {"blue": 305, "white": 305, "green": 305}, "par_female": 4, "handicap_index_female": 5},
+      {"number": 3, "par": 4, "handicap_index": 1, "yardages": {"blue": 400, "white": 400, "green": 400}, "par_female": 5, "handicap_index_female": 8},
+      {"number": 4, "par": 5, "handicap_index": 6, "yardages": {"blue": 473, "white": 473, "green": 473}, "par_female": 5, "handicap_index_female": 2},
+      {"number": 5, "par": 5, "handicap_index": 9, "yardages": {"blue": 553, "white": 453, "green": 453}, "par_female": 5, "handicap_index_female": 4},
+      {"number": 6, "par": 3, "handicap_index": 3, "yardages": {"blue": 190, "white": 170, "green": 140}, "par_female": 3, "handicap_index_female": 7},
+      {"number": 7, "par": 4, "handicap_index": 4, "yardages": {"blue": 348, "white": 348, "green": 348}, "par_female": 4, "handicap_index_female": 1},
+      {"number": 8, "par": 3, "handicap_index": 2, "yardages": {"blue": 234, "white": 234, "green": 150}, "par_female": 4, "handicap_index_female": 9},
+      {"number": 9, "par": 4, "handicap_index": 7, "yardages": {"blue": 374, "white": 282, "green": 282}, "par_female": 4, "handicap_index_female": 6}
+    ]
+  },
+  "9d27efb4-0ad6-4748-9ec7-eb33696767fb": {
+    "source": "https://www.calgary.ca/CSPS/Recreation/Documents/Golf-courses/McCall-Lake-18-scorecard.pdf", "par_total": 71,
+    "tees": [
+      {"tee_name": "Black", "gender": "male", "yardage": 6845, "course_rating": 72.4, "slope": 120},
+      {"tee_name": "Black", "gender": "female", "yardage": 6845, "course_rating": 78.6, "slope": 138},
+      {"tee_name": "Blue/Black", "gender": "male", "yardage": 6584, "course_rating": 71.0, "slope": 119},
+      {"tee_name": "Blue/Black", "gender": "female", "yardage": 6584, "course_rating": 77.1, "slope": 135},
+      {"tee_name": "Blue", "gender": "male", "yardage": 6373, "course_rating": 70.1, "slope": 117},
+      {"tee_name": "Blue", "gender": "female", "yardage": 6373, "course_rating": 75.9, "slope": 133},
+      {"tee_name": "Blue/White", "gender": "male", "yardage": 5983, "course_rating": 68.0, "slope": 117},
+      {"tee_name": "Blue/White", "gender": "female", "yardage": 5983, "course_rating": 73.8, "slope": 128},
+      {"tee_name": "White", "gender": "male", "yardage": 5725, "course_rating": 65.8, "slope": 110},
+      {"tee_name": "White", "gender": "female", "yardage": 5725, "course_rating": 71.6, "slope": 123},
+      {"tee_name": "White/Green", "gender": "male", "yardage": 5329, "course_rating": 64.8, "slope": 109},
+      {"tee_name": "White/Green", "gender": "female", "yardage": 5329, "course_rating": 69.5, "slope": 122},
+      {"tee_name": "Green", "gender": "male", "yardage": 4875, "course_rating": 63.2, "slope": 102},
+      {"tee_name": "Green", "gender": "female", "yardage": 4875, "course_rating": 67.5, "slope": 116},
+      {"tee_name": "Yellow", "gender": "male", "yardage": 4051, "course_rating": 60.6, "slope": 97},
+      {"tee_name": "Yellow", "gender": "female", "yardage": 4051, "course_rating": 62.8, "slope": 107}
+    ],
+    "holes_data": [
+      {"number": 1, "par": 4, "handicap_index": 7, "yardages": {"black": 384, "blue/black": 384, "blue": 371, "blue/white": 371, "white": 323, "white/green": 323, "green": 259, "yellow": 218}, "par_female": 4, "handicap_index_female": 13},
+      {"number": 2, "par": 4, "handicap_index": 1, "yardages": {"black": 468, "blue/black": 431, "blue": 431, "blue/white": 389, "white": 389, "white/green": 339, "green": 339, "yellow": 268}, "par_female": 4, "handicap_index_female": 1},
+      {"number": 3, "par": 4, "handicap_index": 5, "yardages": {"black": 443, "blue/black": 413, "blue": 413, "blue/white": 354, "white": 354, "white/green": 314, "green": 314, "yellow": 259}, "par_female": 4, "handicap_index_female": 3},
+      {"number": 4, "par": 3, "handicap_index": 9, "yardages": {"black": 197, "blue/black": 184, "blue": 184, "blue/white": 147, "white": 147, "white/green": 137, "green": 137, "yellow": 103}, "par_female": 3, "handicap_index_female": 11},
+      {"number": 5, "par": 5, "handicap_index": 15, "yardages": {"black": 505, "blue/black": 505, "blue": 500, "blue/white": 500, "white": 481, "white/green": 481, "green": 418, "yellow": 367}, "par_female": 5, "handicap_index_female": 5},
+      {"number": 6, "par": 4, "handicap_index": 3, "yardages": {"black": 454, "blue/black": 411, "blue": 411, "blue/white": 411, "white": 353, "white/green": 353, "green": 280, "yellow": 238}, "par_female": 4, "handicap_index_female": 7},
+      {"number": 7, "par": 4, "handicap_index": 13, "yardages": {"black": 395, "blue/black": 395, "blue": 322, "blue/white": 322, "white": 284, "white/green": 284, "green": 243, "yellow": 237}, "par_female": 4, "handicap_index_female": 9},
+      {"number": 8, "par": 3, "handicap_index": 11, "yardages": {"black": 170, "blue/black": 170, "blue": 155, "blue/white": 136, "white": 136, "white/green": 104, "green": 104, "yellow": 95}, "par_female": 3, "handicap_index_female": 17},
+      {"number": 9, "par": 4, "handicap_index": 17, "yardages": {"black": 320, "blue/black": 320, "blue": 315, "blue/white": 315, "white": 246, "white/green": 238, "green": 238, "yellow": 195}, "par_female": 4, "handicap_index_female": 15},
+      {"number": 10, "par": 4, "handicap_index": 2, "yardages": {"black": 408, "blue/black": 388, "blue": 388, "blue/white": 346, "white": 346, "white/green": 346, "green": 250, "yellow": 192}, "par_female": 4, "handicap_index_female": 18},
+      {"number": 11, "par": 5, "handicap_index": 16, "yardages": {"black": 523, "blue/black": 523, "blue": 491, "blue/white": 491, "white": 430, "white/green": 430, "green": 395, "yellow": 339}, "par_female": 5, "handicap_index_female": 12},
+      {"number": 12, "par": 4, "handicap_index": 8, "yardages": {"black": 374, "blue/black": 374, "blue": 349, "blue/white": 295, "white": 395, "white/green": 285, "green": 285, "yellow": 211}, "par_female": 4, "handicap_index_female": 6},
+      {"number": 13, "par": 3, "handicap_index": 4, "yardages": {"black": 218, "blue/black": 190, "blue": 190, "blue/white": 165, "white": 165, "white/green": 139, "green": 139, "yellow": 93}, "par_female": 3, "handicap_index_female": 8},
+      {"number": 14, "par": 4, "handicap_index": 6, "yardages": {"black": 455, "blue/black": 420, "blue": 420, "blue/white": 376, "white": 376, "white/green": 336, "green": 336, "yellow": 263}, "par_female": 4, "handicap_index_female": 4},
+      {"number": 15, "par": 5, "handicap_index": 18, "yardages": {"black": 571, "blue/black": 522, "blue": 522, "blue/white": 472, "white": 472, "white/green": 426, "green": 426, "yellow": 371}, "par_female": 5, "handicap_index_female": 10},
+      {"number": 16, "par": 4, "handicap_index": 14, "yardages": {"black": 385, "blue/black": 385, "blue": 364, "blue/white": 364, "white": 316, "white/green": 316, "green": 234, "yellow": 186}, "par_female": 4, "handicap_index_female": 14},
+      {"number": 17, "par": 3, "handicap_index": 12, "yardages": {"black": 184, "blue/black": 178, "blue": 178, "blue/white": 160, "white": 160, "white/green": 142, "green": 142, "yellow": 126}, "par_female": 3, "handicap_index_female": 16},
+      {"number": 18, "par": 4, "handicap_index": 10, "yardages": {"black": 391, "blue/black": 391, "blue": 369, "blue/white": 369, "white": 352, "white/green": 336, "green": 336, "yellow": 290}, "par_female": 4, "handicap_index_female": 2}
+    ]
+  },
+  "b41afea2-c5d7-41c4-96c7-e04824298e52": {
+    "source": "https://www.golfpass.com/courses/26217-fox-hollow-golf-course/scorecard-and-layout", "par_total": 71,
+    "tees": [
+      {"tee_name": "Blue", "gender": "male", "yardage": 6494, "course_rating": 70.5, "slope": 125},
+      {"tee_name": "White", "gender": "male", "yardage": 6076, "course_rating": 68.3, "slope": 120},
+      {"tee_name": "Red", "gender": "male", "yardage": 5392, "course_rating": null, "slope": null}
+    ],
+    "holes_data": [
+      {"number": 1, "par": 4, "handicap_index": 3, "yardages": {"blue": 373, "white": 360, "red": 288}},
+      {"number": 2, "par": 3, "handicap_index": 15, "yardages": {"blue": 151, "white": 145, "red": 116}},
+      {"number": 3, "par": 5, "handicap_index": 7, "yardages": {"blue": 539, "white": 481, "red": 440}},
+      {"number": 4, "par": 3, "handicap_index": 17, "yardages": {"blue": 128, "white": 120, "red": 105}},
+      {"number": 5, "par": 4, "handicap_index": 11, "yardages": {"blue": 405, "white": 390, "red": 340}},
+      {"number": 6, "par": 5, "handicap_index": 1, "yardages": {"blue": 577, "white": 538, "red": 489}},
+      {"number": 7, "par": 4, "handicap_index": 9, "yardages": {"blue": 428, "white": 380, "red": 356}},
+      {"number": 8, "par": 4, "handicap_index": 5, "yardages": {"blue": 429, "white": 400, "red": 374}},
+      {"number": 9, "par": 4, "handicap_index": 13, "yardages": {"blue": 378, "white": 346, "red": 307}},
+      {"number": 10, "par": 4, "handicap_index": 8, "yardages": {"blue": 384, "white": 374, "red": 300}},
+      {"number": 11, "par": 3, "handicap_index": 10, "yardages": {"blue": 170, "white": 155, "red": 124}},
+      {"number": 12, "par": 4, "handicap_index": 14, "yardages": {"blue": 342, "white": 323, "red": 285}},
+      {"number": 13, "par": 3, "handicap_index": 12, "yardages": {"blue": 187, "white": 130, "red": 119}},
+      {"number": 14, "par": 5, "handicap_index": 2, "yardages": {"blue": 535, "white": 529, "red": 465}},
+      {"number": 15, "par": 4, "handicap_index": 4, "yardages": {"blue": 433, "white": 430, "red": 401}},
+      {"number": 16, "par": 5, "handicap_index": 18, "yardages": {"blue": 514, "white": 505, "red": 484}},
+      {"number": 17, "par": 3, "handicap_index": 16, "yardages": {"blue": 146, "white": 140, "red": 100}},
+      {"number": 18, "par": 4, "handicap_index": 6, "yardages": {"blue": 375, "white": 330, "red": 299}}
+    ]
+  }
+}

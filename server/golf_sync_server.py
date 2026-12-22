@@ -45,6 +45,9 @@ WATCH_ID_RE = re.compile(r"w[0-9]{9,11}")
 COURSE_API = os.environ.get("GSC_COURSE_API", "https://api.opengolfapi.org/api/v1/courses")
 COURSE_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 LOCK = threading.Lock()
+# Scorecards copied from the courses' own cards, for courses OpenGolfAPI lists without one
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "local_scorecards.json")) as _f:
+    LOCAL_SCORECARDS = json.load(_f)
 
 mimetypes.add_type("text/javascript", ".mjs")
 mimetypes.add_type("application/wasm", ".wasm")
@@ -451,7 +454,10 @@ class Handler(SimpleHTTPRequestHandler):
             req = Request(url, headers={"Accept": "application/json", "User-Agent": "GolfSwingCoach/1"})
             with urlopen(req, timeout=20) as r:
                 body = r.read(5 * 1024 ** 2)
-            json.loads(body)
+            course = json.loads(body)
+            card = LOCAL_SCORECARDS.get(p[1]) if len(p) == 2 else None
+            if card and isinstance(course, dict) and not course.get("holes_data"):
+                body = json.dumps({**course, **card}).encode()
         except Exception as e:
             sys.stderr.write("course lookup failed: %r\n" % (e,))
             return self.fail(502, "Course search is not available right now")

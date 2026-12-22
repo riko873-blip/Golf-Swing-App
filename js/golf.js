@@ -110,7 +110,8 @@ function teeYards(course, tee) {
 function courseHoles(course, tee) {
   const hs = [...(course.holes_data || [])].filter((h) => h.number).sort((a, b) => a.number - b.number).slice(0, 18);
   const yds = tee ? teeYards({ holes_data: hs }, tee) : [];
-  return hs.map((h, i) => ({ par: h.par || 4, score: 0, putts: 0, sz: '', down: '', hcp: h.handicap_index || 0, yds: yds[i] || 0 }));
+  const w = tee?.gender === 'female'; // some cards have their own women's par and handicap
+  return hs.map((h, i) => ({ par: (w && h.par_female) || h.par || 4, score: 0, putts: 0, sz: '', down: '', hcp: (w && h.handicap_index_female) || h.handicap_index || 0, yds: yds[i] || 0 }));
 }
 function roundFromCourse(course, tee, status) {
   let holes = courseHoles(course, tee);

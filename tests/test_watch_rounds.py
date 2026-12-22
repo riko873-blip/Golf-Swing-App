@@ -1,4 +1,5 @@
 """Watch endpoint tests. Run:  python3 -m unittest discover tests"""
+import io
 import json
 import os
 import sys
@@ -8,6 +9,7 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server"))
 import golf_sync_server as g  # noqa: E402
@@ -135,6 +137,17 @@ class WatchRounds(unittest.TestCase):
             self.assertEqual(self.call("PUT", "watch-courses", APP, bad)[0], 400)
         for first in (1.0, 5, "1", True):
             self.assertEqual(self.call("POST", "watch/rounds", body=a_round(first=first))[0], 400)
+
+    def test_local_scorecard_fills_a_course_without_one(self):
+        cid, card = next(iter(g.LOCAL_SCORECARDS.items()))
+        for upstream, tees in (({"id": cid, "holes_data": []}, card["tees"]), ({"id": cid, "holes_data": [1], "tees": []}, [])):
+            with mock.patch.object(g, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(upstream).encode())):
+                self.assertEqual(self.call("GET", "courses/" + cid, APP)[1]["tees"], tees)
+
+    def test_local_scorecards_add_up(self):
+        for card in g.LOCAL_SCORECARDS.values():
+            for t in card["tees"]:
+                self.assertEqual(sum(h["yardages"][t["tee_name"].lower()] for h in card["holes_data"]), t["yardage"])
 
 
 if __name__ == "__main__":
