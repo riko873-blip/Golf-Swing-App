@@ -1,5 +1,6 @@
 import { db, uid, exportLibrary, importLibrary } from './db.js';
 import { analyzeSwing, summarize, findSwings, VIEWS, STYLES } from './analysis.js';
+import { analyzePutt, isPutt, kindOf } from './putting.js';
 import * as sync from './sync.js';
 import { OUTCOMES, explainOutcome, patterns } from './outcomes.js';
 import { dashboardHTML, filterSwings, analyzed } from './home.js';
@@ -18,6 +19,8 @@ const fmtDate = (t) => new Date(t).toLocaleDateString(undefined, { weekday: 'sho
 
 let settings = { handed: 'right', keepVideos: true, style: 'mayson', goals: [] };
 const filters = { club: '', outcome: '', days: 0 };
+let libKind = 'full'; // which side of the library is showing: full swings or putts
+const home = () => (libKind === 'putt' ? '#/?kind=putt' : '#/');
 let pose = null; // lazily imported so the library opens instantly
 const getPose = () => (pose ||= import('./pose.js'));
 
@@ -38,8 +41,8 @@ async function route() {
   const parts = path.split('/').filter(Boolean);
   window.scrollTo(0, 0);
   try {
-    if (!parts.length) return await viewLibrary();
-    if (parts[0] === 'new') return await viewNew(params.get('swing'));
+    if (!parts.length) { libKind = params.get('kind') === 'putt' ? 'putt' : 'full'; return await viewLibrary(); }
+    if (parts[0] === 'new') return await viewNew(params.get('swing'), params.get('kind'));
     if (parts[0] === 'swing' && parts[1]) return await viewSwing(parts[1]);
     if (parts[0] === 'settings') return await viewSettings();
     if (parts[0] === 'compare') return await viewCompare(params);
@@ -70,23 +73,27 @@ function topbar(title, { back, right = '' } = {}) {
 
 // ---------- library
 async function viewLibrary() {
-  const swings = await db.listSwings();
+  const putt = libKind === 'putt', noun = putt ? 'putt' : 'swing', newHref = putt ? '#/new?kind=putt' : '#/new';
+  const swings = (await db.listSwings()).filter((s) => kindOf(s) === libKind);
+  if (OUTCOMES[filters.outcome] && !!OUTCOMES[filters.outcome].putt !== putt) filters.outcome = '';
+  if (putt) filters.club = '';
   const mine = swings.filter((s) => !s.reference);
   const clubs = [...new Set(swings.map((s) => s.club).filter(Boolean))];
-  app.innerHTML = `${topbar('My Swings', { right: `${syncBadge()}<a class="icon-btn" href="#/settings" aria-label="Settings">${icon('settings')}</a>` })}
+  app.innerHTML = `${topbar(putt ? 'My Putts' : 'My Swings', { right: `${syncBadge()}<a class="icon-btn" href="#/settings" aria-label="Settings">${icon('settings')}</a>` })}
   <main>
-    ${mine.length ? dashboardHTML(mine, settings.goals || []) : `<a class="btn primary block" href="#/new">${icon('record')} Record a swing</a>
+    <nav class="kind-switch" aria-label="What to show"><a href="#/" class="${putt ? '' : 'on'}"${putt ? '' : ' aria-current="page"'}>Full swing</a><a href="#/?kind=putt" class="${putt ? 'on' : ''}"${putt ? ' aria-current="page"' : ''}>Putting</a></nav>
+    ${mine.length ? dashboardHTML(mine, settings.goals || [], libKind) : `<a class="btn primary block" href="${newHref}">${icon('record')} Record a ${noun}</a>
     <div class="card empty">
-      <h2>No swings yet</h2>
-      <p>Record or upload a video of your swing. Add more than one angle of the same swing (face-on and down-the-line work best) for a fuller picture.</p>
-      ${filmingTips()}
+      <h2>No ${noun}s yet</h2>
+      <p>${putt ? 'Record or upload a video of a putt. Face-on measures your stroke (tempo, head, shoulders, follow-through). Down-the-line checks your setup.' : 'Record or upload a video of your swing. Add more than one angle of the same swing (face-on and down-the-line work best) for a fuller picture.'}</p>
+      ${filmingTips(putt)}
     </div>`}
-    ${swings.length && !sync.state.enabled ? `<a class="card sync-off" href="#/settings"><b>⚠︎ Sync is off on this device.</b> These swings are only on this device and won't show on your other devices. Tap to connect to your home server.</a>` : ''}
-    ${patternsCard(mine)}
-    ${swings.length ? `<div class="list-head"><h2>All swings</h2><a class="btn small" href="#/new">${icon('plus')} New</a></div>
+    ${swings.length && !sync.state.enabled ? `<a class="card sync-off" href="#/settings"><b>⚠︎ Sync is off on this device.</b> These ${noun}s are only on this device and won't show on your other devices. Tap to connect to your home server.</a>` : ''}
+    ${patternsCard(mine, putt)}
+    ${swings.length ? `<div class="list-head"><h2>All ${noun}s</h2><a class="btn small" href="${newHref}">${icon('plus')} New</a></div>
     <div class="filters">
-      <select id="fClub" aria-label="Club"><option value="">All clubs</option>${clubs.map((c) => `<option ${filters.club === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-      <select id="fOutcome" aria-label="Shot result"><option value="">All results</option><option value="bad">Bad shots</option>${Object.entries(OUTCOMES).filter(([k]) => k).map(([k, o]) => `<option value="${k}">${o.label}</option>`).join('')}<option value="none">Not tagged</option></select>
+      ${putt ? '' : `<select id="fClub" aria-label="Club"><option value="">All clubs</option>${clubs.map((c) => `<option ${filters.club === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`}
+      <select id="fOutcome" aria-label="Shot result"><option value="">All results</option><option value="bad">${putt ? 'Missed putts' : 'Bad shots'}</option>${Object.entries(OUTCOMES).filter(([k, o]) => k && !!o.putt === putt).map(([k, o]) => `<option value="${k}">${o.label}</option>`).join('')}<option value="none">Not tagged</option></select>
       <select id="fDays" aria-label="Date"><option value="0">Any date</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
     </div>` : ''}
     <ul class="swing-list" id="list"></ul>
@@ -100,19 +107,19 @@ async function viewLibrary() {
         <div class="thumb" data-key="${esc(s.angles?.[0]?.thumbKey || '')}"></div>
         <div class="meta">
           <div class="title">${esc(s.title)}</div>
-          <div class="sub">${fmtDate(s.createdAt)}${s.club ? ` · ${esc(s.club)}` : ''} · ${s.angles?.length || 0} angle${s.angles?.length === 1 ? '' : 's'}</div>
+          <div class="sub">${fmtDate(s.createdAt)}${s.club ? ` · ${esc(s.club)}` : ''}${s.distance ? ` · ${esc(s.distance)} ft` : ''} · ${s.angles?.length || 0} angle${s.angles?.length === 1 ? '' : 's'}</div>
           <div class="headline">${s.reference ? '<span class="chip ref">★ Reference</span> ' : ''}${s.outcome ? `<span class="chip ${OUTCOMES[s.outcome]?.good ? 'good' : 'bad'}">${esc(OUTCOMES[s.outcome]?.label || s.outcome)}</span> ` : ''}${esc(s.summary?.headline || 'Not analyzed')}</div>
         </div>
         ${Number.isFinite(s.summary?.score) ? `<div class="score" style="--c:${scoreColor(s.summary.score)};--p:${s.summary.score}">${s.summary.score}</div>` : ''}
-      </a></li>`).join('') : (swings.length ? '<li class="muted small">No swings match these filters.</li>' : '');
+      </a></li>`).join('') : (swings.length ? `<li class="muted small">No ${noun}s match these filters.</li>` : '');
     for (const el of app.querySelectorAll('.thumb[data-key]')) {
       const k = el.dataset.key; if (!k) continue;
       const b = await db.getBlob(k); if (b) el.style.backgroundImage = `url(${objURL(b)})`;
     }
   };
-  if ($('#fClub')) {
+  if ($('#fOutcome')) {
     $('#fOutcome').value = filters.outcome; $('#fDays').value = String(filters.days);
-    $('#fClub').onchange = (e) => { filters.club = e.target.value; renderList(); };
+    if ($('#fClub')) $('#fClub').onchange = (e) => { filters.club = e.target.value; renderList(); };
     $('#fOutcome').onchange = (e) => { filters.outcome = e.target.value; renderList(); };
     $('#fDays').onchange = (e) => { filters.days = +e.target.value; renderList(); };
   }
@@ -126,7 +133,7 @@ function wireGoalButtons() {
   for (const b of app.querySelectorAll('[data-goal]')) b.addEventListener('click', async () => {
     settings.goals = [...(settings.goals || []).filter((g) => g.id !== b.dataset.goal), { id: b.dataset.goal, title: b.dataset.title, n: 4, m: 5 }];
     await db.setSetting('settings', settings);
-    alertMsg(`Goal set: ${b.dataset.title} good in 4 of your last 5 swings.`);
+    alertMsg(`Goal set: ${b.dataset.title} good in 4 of your last 5 ${b.dataset.goal.startsWith('putt-') ? 'putts' : 'swings'}.`);
     route();
   });
   for (const b of app.querySelectorAll('[data-ungoal]')) b.addEventListener('click', async () => {
@@ -277,15 +284,19 @@ function liveLine(n, res) {
 // ---------- progress per check, drill library
 async function viewExtra(kind, params) {
   const X = await import('./extras.js');
-  const mine = (await db.listSwings()).filter((s) => !s.reference);
-  app.innerHTML = `${topbar(kind === 'progress' ? 'Each check over time' : 'Drill library', { back: '#/' })}
-  <main>${kind === 'progress' ? X.progressHTML(mine) : X.drillsHTML(mine, params.get('for'))}</main>`;
+  const k = params.get('kind') === 'putt' || params.get('for')?.startsWith('putt-') ? 'putt' : 'full';
+  const mine = (await db.listSwings()).filter((s) => !s.reference && kindOf(s) === k);
+  app.innerHTML = `${topbar(kind === 'progress' ? 'Each check over time' : k === 'putt' ? 'Putting drills' : 'Drill library', { back: k === 'putt' ? '#/?kind=putt' : '#/' })}
+  <main>${kind === 'progress' ? X.progressHTML(mine, k) : X.drillsHTML(mine, params.get('for'), k)}</main>`;
 }
 
 // ---------- compare two swings
 async function viewCompare(params) {
-  const all = analyzed(await db.listSwings());
-  if (all.length < 2) { location.hash = '#/'; return; }
+  const every = analyzed(await db.listSwings());
+  const picked = every.find((s) => s.id === (params.get('b') || params.get('a')));
+  const kind = picked ? kindOf(picked) : params.get('kind') === 'putt' ? 'putt' : 'full';
+  const all = every.filter((s) => kindOf(s) === kind); // a putt is only ever compared with a putt
+  if (all.length < 2) { location.hash = home(); return; }
   const best = all.slice().sort((a, b) => b.summary.score - a.summary.score)[0];
   const latest = all.find((s) => !s.reference) || all[0];
   const B = all.find((s) => s.id === params.get('b')) || latest;
@@ -307,11 +318,11 @@ async function viewCompare(params) {
       return `<tr><th>${esc((x || y).title)}</th><td>${cell(x)}</td><td>${cell(y)}</td></tr>`;
     }).join('');
   };
-  app.innerHTML = `${topbar('Compare swings', { back: '#/' })}
+  app.innerHTML = `${topbar(kind === 'putt' ? 'Compare putts' : 'Compare swings', { back: kind === 'putt' ? '#/?kind=putt' : '#/' })}
   <main>
     <div class="card">
-      <label>Swing A <select id="cA">${opt(A)}</select></label>
-      <label>Swing B <select id="cB">${opt(B)}</select></label>
+      <label>${kind === 'putt' ? 'Putt' : 'Swing'} A <select id="cA">${opt(A)}</select></label>
+      <label>${kind === 'putt' ? 'Putt' : 'Swing'} B <select id="cB">${opt(B)}</select></label>
     </div>
     ${views.length ? views.map((v) => {
       const ka = A.angles.find((a) => a.view === v), kb = B.angles.find((a) => a.view === v);
@@ -320,24 +331,24 @@ async function viewCompare(params) {
         <figure class="cmp"><figcaption><b>B</b> · ${B.reference ? '★ ' : ''}${esc(B.title)} (${B.summary.score})</figcaption><img data-key="${esc(kb.keyFramesKey || '')}" alt="Swing B key positions"></figure>
         <table class="cmp-table"><thead><tr><th>Check</th><th>A</th><th>B</th></tr></thead><tbody>${rowsFor(v)}</tbody></table>
       </section>`;
-    }).join('') : '<p class="card muted">These two swings have no camera angle in common. Pick swings filmed from the same angle.</p>'}
+    }).join('') : '<p class="card muted">These two have no camera angle in common. Pick ones filmed from the same angle.</p>'}
   </main>`;
   const go = () => { location.hash = `#/compare?a=${$('#cA').value}&b=${$('#cB').value}`; };
   $('#cA').onchange = go; $('#cB').onchange = go;
   for (const el of app.querySelectorAll('img[data-key]')) { const b = await db.getBlob(el.dataset.key); if (b) el.src = objURL(b); }
 }
 
-function patternsCard(swings) {
+function patternsCard(swings, putt) {
   const p = patterns(swings);
   const tagged = p.good + p.bad;
   if (!swings.length) return '';
   if (!p.items.length) {
-    return tagged < 3 ? `<p class="muted small hint">💡 Tag each swing's shot result (good shot, slice, shank…) and after a few swings the app will show which faults go with your misses.</p>` : '';
+    return tagged < 3 ? `<p class="muted small hint">💡 ${putt ? 'Tag how each putt finished (made, short, missed left…) and after a few putts' : "Tag each swing's shot result (good shot, slice, shank…) and after a few swings"} the app will show which faults go with your misses.</p>` : '';
   }
   return `<section class="card patterns"><h2>Your patterns</h2>
-    <p class="muted small">From ${p.bad} bad and ${p.good} good tagged shots.</p>
-    <ul>${p.items.map((i) => `<li><b>${esc(i.title)}</b> was flagged in ${i.bad.k} of ${i.bad.n} misses (${Object.entries(i.byOutcome).map(([k, n]) => `${n} ${esc(OUTCOMES[k]?.label.toLowerCase() || k)}`).join(', ')})${i.good ? ` but only ${i.good.k} of ${i.good.n} good shots` : ''}.</li>`).join('')}</ul>
-    <p class="small">Start with the first one: it is the fault most tied to your bad shots.</p></section>`;
+    <p class="muted small">From ${p.bad} bad and ${p.good} good tagged ${putt ? 'putts' : 'shots'}.</p>
+    <ul>${p.items.map((i) => `<li><b>${esc(i.title)}</b> was flagged in ${i.bad.k} of ${i.bad.n} misses (${Object.entries(i.byOutcome).map(([k, n]) => `${n} ${esc(OUTCOMES[k]?.label.toLowerCase() || k)}`).join(', ')})${i.good ? ` but only ${i.good.k} of ${i.good.n} good ones` : ''}.</li>`).join('')}</ul>
+    <p class="small">Start with the first one: it is the fault most tied to your misses.</p></section>`;
 }
 
 function syncBadge() {
@@ -364,12 +375,20 @@ window.addEventListener('rounds-synced', () => {
 });
 window.addEventListener('swings-synced', () => {
   const h = location.hash || '#/';
-  if (h === '#/' || h === '#' || h.startsWith('#/swing/')) route();
+  if (h === '#/' || h === '#' || h.startsWith('#/?') || h.startsWith('#/swing/')) route();
 });
 
 const scoreColor = (s) => (s >= 75 ? COLORS.good : s >= 50 ? COLORS.watch : COLORS.fix);
 
-function filmingTips() {
+function filmingTips(putt) {
+  if (putt) return `<details class="tips"><summary>How to film a putt</summary><ul>
+    <li><b>Face-on is the main angle:</b> phone straight in front of your chest, about 3 m away, at waist height. It measures the stroke.</li>
+    <li><b>Down-the-line</b> checks your setup: phone behind the ball, pointing along the target line, ball in the picture.</li>
+    <li><b>Whole body in frame</b>, head to feet, and prop the phone up so it stays still. Don't pan to follow the ball.</li>
+    <li>Stay still over the ball for a second, then putt and hold your finish until the ball stops.</li>
+    <li>Putt from 10 feet or more. On tap-ins the stroke is too small to measure well.</li>
+    <li>Trim off practice strokes and walking. 60 fps or slow motion gives a sharper tempo reading.</li>
+  </ul></details>`;
   return `<details class="tips"><summary>How to film for the best analysis</summary><ul>
     <li><b>Whole body in frame</b>, head to feet, with some space above your hands at the top.</li>
     <li><b>Camera at hip height</b>, phone held still or on a tripod, about 3–4 m away.</li>
@@ -381,28 +400,30 @@ function filmingTips() {
 }
 
 // ---------- new swing / add angles
-async function viewNew(existingId) {
+async function viewNew(existingId, kindParam) {
   const existing = existingId ? await db.getSwing(existingId) : null;
+  const putt = existing ? isPutt(existing) : kindParam === 'putt', noun = putt ? 'putt' : 'swing';
   const rows = [];
-  app.innerHTML = `${topbar(existing ? 'Add angles' : 'New swing', { back: existing ? `#/swing/${existing.id}` : '#/' })}
+  app.innerHTML = `${topbar(existing ? 'Add angles' : `New ${noun}`, { back: existing ? `#/swing/${existing.id}` : putt ? '#/?kind=putt' : '#/' })}
   <main>
+    ${existing ? '' : `<nav class="kind-switch" aria-label="Type of shot"><a href="#/new" class="${putt ? '' : 'on'}">Full swing</a><a href="#/new?kind=putt" class="${putt ? 'on' : ''}">Putting</a></nav>`}
     <form id="f" class="card">
       ${existing ? `<p class="muted">Adding videos to <b>${esc(existing.title)}</b>.</p>` : `
-      <label>Name <input name="title" placeholder="e.g. Range session, 7 iron" value="${esc(`Swing ${new Date().toLocaleDateString()}`)}"></label>
+      <label>Name <input name="title" placeholder="${putt ? 'e.g. Practice green, uphill' : 'e.g. Range session, 7 iron'}" value="${esc(`${putt ? 'Putt' : 'Swing'} ${new Date().toLocaleDateString()}`)}"></label>
       <div class="row2">
-        <label>Club <select name="club">${CLUBS.map((c) => `<option>${c}</option>`).join('')}</select></label>
+        ${putt ? '<label>Length of putt (feet) <input name="distance" type="number" inputmode="numeric" min="1" max="150" placeholder="e.g. 15"></label>' : `<label>Club <select name="club">${CLUBS.map((c) => `<option>${c}</option>`).join('')}</select></label>`}
         <label>Hand <select name="handed"><option value="right" ${settings.handed === 'right' ? 'selected' : ''}>Right-handed</option><option value="left" ${settings.handed === 'left' ? 'selected' : ''}>Left-handed</option></select></label>
       </div>
-      <label>Shot result <select name="outcome">${outcomeOptions('')}</select></label>
-      <label>Notes <textarea name="notes" rows="2" placeholder="Ball flight, how it felt, what you're working on"></textarea></label>
-      <label class="check"><input type="checkbox" name="reference"> Reference swing: a pro or model swing to compare yours against (kept out of your stats)</label>`}
-      <h3>Videos of this swing</h3>
-      <p class="muted small">One video per camera angle. Each clip should show the swing from address to at least the top of the backswing.</p>
+      <label>${putt ? 'Putt' : 'Shot'} result <select name="outcome">${outcomeOptions('', putt)}</select></label>
+      <label>Notes <textarea name="notes" rows="2" placeholder="${putt ? 'Break, green speed, how it felt' : "Ball flight, how it felt, what you're working on"}"></textarea></label>
+      <label class="check"><input type="checkbox" name="reference"> Reference ${noun}: a pro or model ${noun} to compare yours against (kept out of your stats)</label>`}
+      <h3>Videos of this ${noun}</h3>
+      <p class="muted small">One video per camera angle. ${putt ? 'Face-on measures the stroke: include a still second at address and the whole follow-through. Down-the-line checks your setup.' : 'Each clip should show the swing from address to at least the top of the backswing.'}</p>
       <div id="angles"></div>
       <button type="button" class="btn" id="addAngle">＋ Add another angle</button>
-      <button type="submit" class="btn primary block" id="go" disabled>Analyze swing</button>
+      <button type="submit" class="btn primary block" id="go" disabled>Analyze ${noun}</button>
     </form>
-    ${filmingTips()}
+    ${filmingTips(putt)}
     <div id="progress"></div>
   </main>`;
   const anglesEl = $('#angles');
@@ -446,7 +467,8 @@ async function viewNew(existingId) {
     if (!todo.length) return;
     ev.target.querySelectorAll('input,select,textarea,button').forEach((e) => { e.disabled = true; });
     const swing = existing || {
-      id: uid(), createdAt: Date.now(), title: fd.get('title') || 'Swing', club: fd.get('club'),
+      id: uid(), createdAt: Date.now(), title: fd.get('title') || (putt ? 'Putt' : 'Swing'), club: putt ? 'Putter' : fd.get('club'),
+      ...(putt ? { kind: 'putt', distance: +fd.get('distance') || null } : {}),
       handed: fd.get('handed') || settings.handed, style: settings.style, outcome: fd.get('outcome') || '', notes: fd.get('notes') || '', reference: !!fd.get('reference'), angles: [],
     };
     const prog = $('#progress');
@@ -472,14 +494,14 @@ async function viewNew(existingId) {
         swing.angles.push(angle);
       }
     }
-    swing.summary = summarize(swing.angles.filter((a) => !a.error));
+    swing.summary = summarize(swing.angles.filter((a) => !a.error), kindOf(swing));
     await db.putSwing(swing);
     location.hash = `#/swing/${swing.id}`;
   });
 }
 
-function outcomeOptions(sel) {
-  return Object.entries(OUTCOMES).map(([k, o]) => `<option value="${k}" ${k === (sel || '') ? 'selected' : ''}>${o.label}</option>`).join('');
+function outcomeOptions(sel, putt = false) {
+  return Object.entries(OUTCOMES).filter(([k, o]) => !k || !!o.putt === putt).map(([k, o]) => `<option value="${k}" ${k === (sel || '') ? 'selected' : ''}>${o.label}</option>`).join('');
 }
 
 // Preview a chosen video and pick the part to analyze.
@@ -516,7 +538,7 @@ function setupTrim(box, file, r) {
 async function captureKeyImages(video, frames, phases) {
   const { seek, grab } = await getPose();
   const imgs = {}, fr = {};
-  for (const k of ['address', 'mid', 'top', 'delivery', 'impact', 'finish']) {
+  for (const k of ['address', 'mid', 'top', 'delivery', 'impact', 'after', 'finish']) {
     const idx = phases[k];
     if (idx == null || idx < 0 || !frames[idx]) continue;
     await seek(video, frames[idx].t);
@@ -526,8 +548,14 @@ async function captureKeyImages(video, frames, phases) {
   return { imgs, fr };
 }
 
+// Measure one angle with the checks that fit: putting stroke or full swing.
+function measure(swing, frames, opts) {
+  const o = { handed: swing.handed, ...opts };
+  return isPutt(swing) ? analyzePutt(frames, o) : analyzeSwing(frames, { ...o, style: swing.style || 'lift-shift' });
+}
+
 // Track, analyze and render images for one angle. Mutates `angle`.
-async function processAngle(swing, angle, file, set, customPhases, { keepVideo = true } = {}) {
+async function processAngle(swing, angle, file, set, customPhases, { keepVideo = true, reuse = false } = {}) {
   const P = await getPose();
   set('loading pose model…', 0);
   await P.getLandmarker();
@@ -535,16 +563,17 @@ async function processAngle(swing, angle, file, set, customPhases, { keepVideo =
   const w = video.videoWidth, h = video.videoHeight;
   if (!w || !h) throw new Error('Could not read the video size.');
   let frames;
-  if (customPhases && angle.seriesKey) {
+  if (reuse && angle.seriesKey) {
     frames = JSON.parse(await (await db.getBlob(angle.seriesKey)).text());
   } else {
     set('tracking your body…', 0);
-    frames = await P.trackVideo(video, { start: angle.trim?.start || 0, end: angle.trim?.end ?? undefined, onProgress: (p) => set('tracking your body…', p * 0.9) });
+    frames = await P.trackVideo(video, { start: angle.trim?.start || 0, end: angle.trim?.end ?? undefined, putt: isPutt(swing), onProgress: (p) => set('tracking your body…', p * 0.9) });
   }
   set('measuring…', 0.92);
-  const res = analyzeSwing(frames, { width: w, height: h, handed: swing.handed, style: swing.style || 'lift-shift', view: angle.viewChoice, phases: customPhases });
+  const res = measure(swing, frames, { width: w, height: h, view: angle.viewChoice, phases: customPhases });
   Object.assign(angle, { width: w, height: h, duration: video.duration });
-  angle.warning = video.duration > 12 ? 'This clip is long, so frames were sampled sparsely. For sharper key frames, trim the video to just the swing.' : null;
+  angle.warning = video.duration > 12 ? 'This clip is long, so frames were sampled sparsely. For sharper key frames, trim the video to just the stroke or swing.' : null;
+  if (res.error && reuse) throw new Error(res.error); // keep the earlier result
   if (res.error) { angle.error = res.error; angle.findings = []; return; }
   delete angle.error;
   set('drawing photo evidence…', 0.95);
@@ -553,20 +582,21 @@ async function processAngle(swing, angle, file, set, customPhases, { keepVideo =
   // new keys on every render so synced copies are replaced, not mixed up
   const p = `${swing.id}:${angle.id}:${Date.now().toString(36)}`;
   for (const f of res.findings) {
-    const c = renderFinding(f, imgs, fr, w, h);
+    const c = renderFinding(f, imgs, fr, w, h, { putt: isPutt(swing) });
     f.imageKey = `${p}:f:${f.id}`;
     await db.putBlob(f.imageKey, await toBlob(c));
   }
-  const kf = renderKeyFrames(imgs, fr, w, h);
+  const kf = renderKeyFrames(imgs, fr, w, h, { putt: isPutt(swing) });
   if (kf) { angle.keyFramesKey = `${p}:keyframes`; await db.putBlob(angle.keyFramesKey, await toBlob(kf)); }
-  if (imgs.top) {
-    const t = document.createElement('canvas'); const s = 160 / Math.max(imgs.top.width, imgs.top.height);
-    t.width = imgs.top.width * s; t.height = imgs.top.height * s;
-    t.getContext('2d').drawImage(imgs.top, 0, 0, t.width, t.height);
+  const cover = imgs.top || imgs.address;
+  if (cover) {
+    const t = document.createElement('canvas'); const s = 160 / Math.max(cover.width, cover.height);
+    t.width = cover.width * s; t.height = cover.height * s;
+    t.getContext('2d').drawImage(cover, 0, 0, t.width, t.height);
     angle.thumbKey = `${p}:thumb`; await db.putBlob(angle.thumbKey, await toBlob(t, 0.7));
   }
   for (const k of old) await db.deleteBlob(k);
-  if (!customPhases) {
+  if (!reuse) {
     angle.seriesKey = `${p}:series`;
     await db.putBlob(angle.seriesKey, new Blob([JSON.stringify(frames)], { type: 'application/json' }));
     if (settings.keepVideos && keepVideo && !angle.videoKey) { angle.videoKey = `${p}:video`; await db.putBlob(angle.videoKey, file); }
@@ -583,23 +613,24 @@ async function processAngle(swing, angle, file, set, customPhases, { keepVideo =
 async function viewSwing(id) {
   const sw = await db.getSwing(id);
   if (!sw) { location.hash = '#/'; return; }
-  const s = sw.summary || summarize(sw.angles);
+  const putt = isPutt(sw), noun = putt ? 'putt' : 'swing', back = putt ? '#/?kind=putt' : '#/';
+  const s = sw.summary || summarize(sw.angles, kindOf(sw));
   const good = sw.angles.filter((a) => !a.error);
   let refLink = '';
   if (!sw.reference && good.length) {
     const views = new Set(good.map((a) => a.view));
-    const ref = (await db.listSwings()).find((x) => x.reference && x.summary && x.angles?.some((a) => !a.error && views.has(a.view)));
+    const ref = (await db.listSwings()).find((x) => x.reference && kindOf(x) === kindOf(sw) && x.summary && x.angles?.some((a) => !a.error && views.has(a.view)));
     if (ref) refLink = `<a class="btn block" href="#/compare?a=${ref.id}&b=${sw.id}">★ Compare with ${esc(ref.title)}</a>`;
   }
-  app.innerHTML = `${topbar(sw.title, { back: '#/', right: `<button class="icon-btn" id="share" aria-label="Share report">${icon('share')}</button><button class="icon-btn" id="del" aria-label="Delete">${icon('trash')}</button>` })}
+  app.innerHTML = `${topbar(sw.title, { back, right: `<button class="icon-btn" id="share" aria-label="Share report">${icon('share')}</button><button class="icon-btn" id="del" aria-label="Delete">${icon('trash')}</button>` })}
   <main>
-    <p class="muted">${fmtDate(sw.createdAt)}${sw.club ? ` · ${esc(sw.club)}` : ''} · ${sw.handed === 'left' ? 'Left' : 'Right'}-handed · coached for ${esc(STYLES[sw.style || 'lift-shift'])}</p>
+    <p class="muted">${fmtDate(sw.createdAt)}${sw.club ? ` · ${esc(sw.club)}` : ''}${sw.distance ? ` · ${esc(sw.distance)} ft` : ''} · ${sw.handed === 'left' ? 'Left' : 'Right'}-handed${putt ? '' : ` · coached for ${esc(STYLES[sw.style || 'lift-shift'])}`}</p>
     ${sw.notes ? `<p class="notes">${esc(sw.notes)}</p>` : ''}
     ${good.length ? `<button class="btn block" id="share2">${icon('share')} Share report</button>` : ''}
-    ${sw.reference ? '<p class="card ref-note">★ This is a <b>reference swing</b>. It is kept out of your stats and is the default model in Compare.</p>' : `<label class="outcome-pick">Shot result <select id="outcome">${outcomeOptions(sw.outcome)}</select></label>
+    ${sw.reference ? `<p class="card ref-note">★ This is a <b>reference ${noun}</b>. It is kept out of your stats and is the default model in Compare.</p>` : `<label class="outcome-pick">${putt ? 'Putt' : 'Shot'} result <select id="outcome">${outcomeOptions(sw.outcome, putt)}</select></label>
     ${outcomeCard(sw)}`}
     ${refLink}
-    <label class="check"><input type="checkbox" id="isRef" ${sw.reference ? 'checked' : ''}> Use as a reference swing</label>
+    <label class="check"><input type="checkbox" id="isRef" ${sw.reference ? 'checked' : ''}> Use as a reference ${noun}</label>
     <section class="card summary">
       <div class="sum-head">
         ${Number.isFinite(s.score) ? `<div class="score big" style="--c:${scoreColor(s.score)};--p:${s.score}">${s.score}</div>` : ''}
@@ -612,7 +643,7 @@ async function viewSwing(id) {
     </section>
     ${good.length > 1 ? `<nav class="tabs">${good.map((a, i) => `<a href="#" data-jump="${a.id}">${esc(VIEWS[a.view])}${good.filter((b) => b.view === a.view).length > 1 ? ` ${i + 1}` : ''}</a>`).join('')}</nav>` : ''}
     ${sw.angles.map((a) => angleSection(sw, a)).join('')}
-    <a class="btn block" href="#/new?swing=${sw.id}">＋ Add another angle of this swing</a>
+    <a class="btn block" href="#/new?swing=${sw.id}">＋ Add another angle of this ${noun}</a>
     <p class="disclaimer">Measurements come from AI pose estimation on a single camera per angle. Treat them as a guide, and check the photos: if a key frame looks wrong, use “Adjust key frames”.</p>
   </main>`;
 
@@ -637,7 +668,7 @@ async function viewSwing(id) {
   $('#outcome')?.addEventListener('change', async (e) => { sw.outcome = e.target.value; await db.putSwing(sw); route(); });
   $('#del')?.addEventListener('click', async () => {
     if (!confirm(`Delete "${sw.title}" and all its videos and images?`)) return;
-    await db.deleteSwing(sw.id); location.hash = '#/';
+    await db.deleteSwing(sw.id); location.hash = back;
   });
   for (const a of sw.angles) wireAngle(sw, a);
   wireGoalButtons();
@@ -646,25 +677,26 @@ async function viewSwing(id) {
 function outcomeCard(sw) {
   const findings = sw.angles.filter((a) => !a.error).flatMap((a) => (a.findings || []).map((f) => ({ ...f, angleId: a.id })));
   const ex = explainOutcome(sw.outcome, findings);
-  if (!ex) return OUTCOMES[sw.outcome]?.good ? '<section class="card outcome good"><h2>👍 Good shot</h2><p class="small muted">Tagging good shots lets the app compare them with your misses over time.</p></section>' : '';
+  if (!ex) return OUTCOMES[sw.outcome]?.good ? `<section class="card outcome good"><h2>👍 Good ${isPutt(sw) ? 'putt' : 'shot'}</h2><p class="small muted">Tagging good ${isPutt(sw) ? 'putts' : 'shots'} lets the app compare them with your misses over time.</p></section>` : '';
   return `<section class="card outcome">
-    <h2>Why this ${esc(ex.label.toLowerCase())}?</h2>
+    <h2>${isPutt(sw) ? 'Why this putt missed' : `Why this ${esc(ex.label.toLowerCase())}?`}</h2>
     <p class="muted small">${esc(ex.label)}: ${esc(ex.what)}.</p>
-    ${ex.causes.length ? `<p>Backswing faults in this swing that commonly cause it:</p><ol>${ex.causes.map((c) => `
+    ${ex.causes.length ? `<p>${isPutt(sw) ? 'Faults in this stroke' : 'Backswing faults in this swing'} that commonly cause it:</p><ol>${ex.causes.map((c) => `
       <li><a href="#" data-jump="${c.finding.angleId}:${c.finding.id}"><b>${esc(c.finding.title)}</b></a> <span class="pill ${c.finding.status}">${STATUS_LABEL[c.finding.status]}</span><br>
       <span class="small">${esc(c.why)}</span>${c.finding.drill ? `<div class="drill small"><b>Fix:</b> ${esc(c.finding.drill)}</div>` : ''}</li>`).join('')}</ol>`
-    : '<p>Nothing in this backswing stands out as the cause, so the miss most likely came from the downswing, setup or grip.</p>'}
-    <div class="drill"><b>Downswing / setup check:</b> ${esc(ex.fix)}</div>
+    : isPutt(sw) ? '<p>Nothing in this stroke stands out as the cause, so the miss most likely came from the read, the aim or the strike.</p>' : '<p>Nothing in this backswing stands out as the cause, so the miss most likely came from the downswing, setup or grip.</p>'}
+    <div class="drill"><b>${isPutt(sw) ? 'Next check' : 'Downswing / setup check'}:</b> ${esc(ex.fix)}</div>
   </section>`;
 }
 
 function angleSection(sw, a) {
+  const putt = isPutt(sw), setupOnly = putt && a.view === 'dtl';
   if (a.error) return `<section class="card angle" id="a-${a.id}"><h2>${esc(a.fileName || 'Video')}</h2><p class="error">⚠️ ${esc(a.error)}</p>
     <button class="btn small" data-remove-angle="${a.id}">Remove this video</button></section>`;
   return `<section class="angle" id="a-${a.id}">
     <h2 class="angle-title">${esc(VIEWS[a.view])} view <span class="muted small">${a.viewChoice === 'auto' ? '(auto-detected)' : ''}</span></h2>
     ${a.warning ? `<p class="muted small">⚠️ ${esc(a.warning)}</p>` : ''}
-    ${a.keyFramesKey ? `<figure class="card keyframes"><img data-key="${a.keyFramesKey}" alt="Address, halfway back and top of backswing"><figcaption>Key positions found in your video. Backswing time ${a.metrics?.backswingTime?.toFixed(2) ?? '–'} s.</figcaption></figure>` : ''}
+    ${a.keyFramesKey ? `<figure class="card keyframes"><img data-key="${a.keyFramesKey}" alt="${setupOnly ? 'Your setup' : putt ? 'Address, end of backstroke, impact and finish' : 'Address, halfway back and top of backswing'}"><figcaption>${setupOnly ? 'Your setup over the ball. This angle checks the setup only: film face-on to measure the stroke.' : `Key positions found in your video. ${putt ? 'Backstroke' : 'Backswing'} time ${a.metrics?.backswingTime?.toFixed(2) ?? '–'} s.`}</figcaption></figure>` : ''}
     ${a.videoKey ? `<details class="card player-box" data-player="${a.id}"><summary>${icon('swings')} Watch frame by frame, draw${sw.reference ? '' : ', ghost the reference'}</summary><div class="player-slot"></div></details>` : ''}
     ${(a.findings || []).map((f) => `
       <article class="card finding ${f.status}" id="a-${a.id}-${f.id}">
@@ -679,11 +711,11 @@ function angleSection(sw, a) {
     <details class="card adjust" data-angle="${a.id}">
       <summary>Adjust key frames or camera angle</summary>
       <div class="adjust-body">
-        <label>Coaching style <select class="style">${Object.entries(STYLES).map(([k, v]) => `<option value="${k}" ${k === (sw.style || 'lift-shift') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        ${putt ? '' : `<label>Coaching style <select class="style">${Object.entries(STYLES).map(([k, v]) => `<option value="${k}" ${k === (sw.style || 'lift-shift') ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`}
         <label>Camera angle <select class="view">${Object.entries(VIEWS).map(([k, v]) => `<option value="${k}" ${k === (a.viewChoice === 'auto' ? 'auto' : a.view) ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         ${a.videoKey ? `<video class="adj-video" playsinline muted controls preload="metadata"></video>
-        <div class="row2"><button class="btn small" data-set="address">Set address here</button><button class="btn small" data-set="top">Set top here</button></div>
-        <p class="muted small">Address <b class="t-address">${a.times?.address?.toFixed(2)}s</b> · Top <b class="t-top">${a.times?.top?.toFixed(2)}s</b></p>`
+        <div class="row2"><button class="btn small" data-set="address">Set address here</button>${setupOnly ? '' : `<button class="btn small" data-set="top">${putt ? 'Set end of backstroke here' : 'Set top here'}</button>${putt ? '<button class="btn small" data-set="impact">Set impact here</button>' : ''}`}</div>
+        <p class="muted small">Address <b class="t-address">${a.times?.address?.toFixed(2)}s</b>${setupOnly ? '' : ` · ${putt ? 'Back' : 'Top'} <b class="t-top">${a.times?.top?.toFixed(2)}s</b>${putt ? ` · Impact <b class="t-impact">${a.times?.impact?.toFixed(2)}s</b>` : ''}`}</p>`
         : '<p class="muted small">The original video was not kept, so only the camera angle can be changed.</p>'}
         <button class="btn primary small reanalyze">Re-analyze</button>
         <span class="status muted small"></span>
@@ -696,7 +728,7 @@ function wireAngle(sw, a) {
   const rm = app.querySelector(`[data-remove-angle="${a.id}"]`);
   if (rm) rm.addEventListener('click', async () => {
     sw.angles = sw.angles.filter((x) => x !== a);
-    sw.summary = summarize(sw.angles.filter((x) => !x.error));
+    sw.summary = summarize(sw.angles.filter((x) => !x.error), kindOf(sw));
     await db.putSwing(sw); route();
   });
   const pbox = app.querySelector(`details[data-player="${a.id}"]`);
@@ -711,7 +743,7 @@ function wireAngle(sw, a) {
     slot.innerHTML = playerHTML();
     const series = async (x) => { try { return JSON.parse(await (await db.getBlob(x.seriesKey)).text()); } catch { return null; } };
     const ghost = sw.reference ? null : async () => {
-      const refs = (await db.listSwings()).filter((x) => x.reference && x.id !== sw.id);
+      const refs = (await db.listSwings()).filter((x) => x.reference && x.id !== sw.id && kindOf(x) === kindOf(sw));
       for (const r of refs) {
         const ra = (r.angles || []).find((x) => !x.error && x.view === a.view && x.videoKey);
         if (!ra) continue;
@@ -722,7 +754,7 @@ function wireAngle(sw, a) {
       return null;
     };
     await mountPlayer(slot.querySelector('.player'), {
-      blob, times: a.times || {}, drawings: a.drawings || [], ghost,
+      blob, times: a.times || {}, drawings: a.drawings || [], ghost, putt: isPutt(sw),
       onDrawings: async (d) => { a.drawings = d; await db.putSwing(sw); },
     });
   });
@@ -733,7 +765,7 @@ function wireAngle(sw, a) {
     const v = box.querySelector('video');
     if (box.open && v && !v.src && a.videoKey) {
       const b = await db.getBlob(a.videoKey);
-      if (b) { v.src = objURL(b); v.addEventListener('loadedmetadata', () => { v.currentTime = times.top ?? 0; }, { once: true }); }
+      if (b) { v.src = objURL(b); v.addEventListener('loadedmetadata', () => { v.currentTime = times.top ?? times.address ?? 0; }, { once: true }); }
     }
   });
   for (const btn of box.querySelectorAll('[data-set]')) btn.addEventListener('click', () => {
@@ -746,22 +778,36 @@ function wireAngle(sw, a) {
     const btn = box.querySelector('.reanalyze'); btn.disabled = true;
     try {
       a.viewChoice = box.querySelector('select.view').value;
-      sw.style = box.querySelector('select.style').value;
+      if (!isPutt(sw)) sw.style = box.querySelector('select.style').value;
       const series = JSON.parse(await (await db.getBlob(a.seriesKey)).text());
       const nearest = (t) => series.reduce((best, f, i) => (f.lm && Math.abs(f.t - t) < Math.abs(series[best].t - t) ? i : best), a.phases.address);
-      const ad = nearest(times.address), tp = nearest(times.top);
-      if (tp <= ad) throw new Error('The top must come after address.');
-      const phases = { ...a.phases, address: ad, top: tp, mid: Math.round((ad + tp) / 2) };
+      const ad = nearest(times.address);
+      let phases;
+      if (isPutt(sw)) {
+        // A new camera angle means a different set of checks, so find the key frames again.
+        const newView = a.viewChoice !== 'auto' && a.viewChoice !== a.view;
+        const moved = ['address', 'top', 'impact'].some((k) => times[k] !== a.times?.[k]);
+        if (!newView && moved) {
+          phases = { address: ad, top: times.top == null ? -1 : nearest(times.top), impact: times.impact === a.times?.impact || times.impact == null ? -1 : nearest(times.impact) };
+          if (a.view !== 'dtl' && phases.top <= ad) throw new Error('The end of the backstroke must come after address.');
+          if (phases.impact >= 0 && phases.impact <= phases.top) throw new Error('Impact must come after the end of the backstroke.');
+        }
+      } else {
+        const tp = nearest(times.top);
+        if (tp <= ad) throw new Error('The top must come after address.');
+        phases = { ...a.phases, address: ad, top: tp, mid: Math.round((ad + tp) / 2) };
+      }
       const file = a.videoKey ? await db.getBlob(a.videoKey) : null;
       if (!file) {
         // no video: recompute numbers only; keep existing images
-        const res = analyzeSwing(series, { width: a.width, height: a.height, handed: sw.handed, style: sw.style || 'lift-shift', view: a.viewChoice, phases: a.phases });
+        const res = measure(sw, series, { width: a.width, height: a.height, view: a.viewChoice, phases: isPutt(sw) ? undefined : a.phases });
+        if (res.error) throw new Error(res.error);
         const imgs = Object.fromEntries((a.findings || []).map((f) => [f.id, f.imageKey]));
         Object.assign(a, { view: res.view, metrics: res.metrics, findings: res.findings.map((f) => ({ ...f, imageKey: imgs[f.id] })) });
       } else {
-        await processAngle(sw, a, file, (t) => { status.textContent = t; }, phases);
+        await processAngle(sw, a, file, (t) => { status.textContent = t; }, phases, { reuse: true });
       }
-      sw.summary = summarize(sw.angles.filter((x) => !x.error));
+      sw.summary = summarize(sw.angles.filter((x) => !x.error), kindOf(sw));
       await db.putSwing(sw);
       route();
     } catch (e) { status.textContent = `⚠️ ${e.message}`; btn.disabled = false; }
@@ -799,7 +845,7 @@ const COACH_REFS = [
 async function viewSettings() {
   const est = (await navigator.storage?.estimate?.()) || {};
   const mb = (n) => (n / 1048576).toFixed(0);
-  app.innerHTML = `${topbar('Settings', { back: '#/' })}
+  app.innerHTML = `${topbar('Settings', { back: home() })}
   <main>
     <section class="card">
       <label>I swing <select id="handed"><option value="right">Right-handed</option><option value="left">Left-handed</option></select></label>

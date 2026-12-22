@@ -36,7 +36,7 @@ export function playerHTML() {
 
 // times: {address, top, impact, finish} in seconds of this video.
 // ghost: optional async () => ({ blob, times, align: {my, ref}, title })
-export async function mountPlayer(root, { blob, times = {}, drawings = [], onDrawings, ghost }) {
+export async function mountPlayer(root, { blob, times = {}, drawings = [], onDrawings, ghost, putt = false }) {
   const v = root.querySelector('video.main'), g = root.querySelector('video.ghost');
   const canvas = root.querySelector('canvas.ink'), ctx = canvas.getContext('2d');
   const stage = root.querySelector('.stage');
@@ -60,7 +60,7 @@ export async function mountPlayer(root, { blob, times = {}, drawings = [], onDra
   scrub.oninput = () => setT((scrub.value / 1000) * (v.duration || 0));
   v.addEventListener('seeked', () => { tick(); syncGhost(true); });
   const jumps = root.querySelector('.jumps');
-  jumps.innerHTML = JUMPS.filter(([k]) => Number.isFinite(times[k])).map(([k, label]) => `<button class="btn small" data-jump-t="${k}">${label}</button>`).join('');
+  jumps.innerHTML = JUMPS.filter(([k]) => Number.isFinite(times[k])).map(([k, label]) => `<button class="btn small" data-jump-t="${k}">${putt && k === 'top' ? 'Back' : label}</button>`).join('');
   for (const b of jumps.querySelectorAll('[data-jump-t]')) b.onclick = () => setT(times[b.dataset.jumpT]);
   function tick() {
     timeEl.textContent = `${v.currentTime.toFixed(2)} s`;

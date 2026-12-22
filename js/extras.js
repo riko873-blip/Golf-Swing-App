@@ -13,9 +13,10 @@ function titles(swings) {
   return t;
 }
 
-export function progressHTML(swings, n = 20) {
+export function progressHTML(swings, kind = 'full', n = 20) {
+  const noun = kind === 'putt' ? 'putt' : 'swing';
   const list = analyzed(swings).slice(0, n).reverse(); // oldest first
-  if (!list.length) return '<p class="card muted">Analyze a few swings to see how each check changes over time.</p>';
+  if (!list.length) return `<p class="card muted">Analyze a few ${noun}s to see how each check changes over time.</p>`;
   const T = titles(list);
   const rows = Object.keys(T).map((id) => {
     const marks = list.map((s) => ({ s, st: statusIn(s, id) }));
@@ -27,7 +28,7 @@ export function progressHTML(swings, n = 20) {
     const dir = before == null ? '' : now > before + 0.15 ? '▲ improving' : now < before - 0.15 ? '▼ slipping' : '● steady';
     return { id, title: T[id], marks, now, dir, last5: [g(last5), last5.length], bad: last5.filter((m) => m.st !== 'good').length };
   }).filter(Boolean).sort((a, b) => b.bad - a.bad || a.title.localeCompare(b.title));
-  return `<p class="muted small">Each row is one check across your last ${list.length} analyzed swings, oldest on the left. Tap a mark to open that swing. Reference swings are not included.</p>
+  return `<p class="muted small">Each row is one check across your last ${list.length} analyzed ${noun}s, oldest on the left. Tap a mark to open that ${noun}. Reference swings are not included.</p>
   <div class="legend small"><span class="mk good">${ICON.good}</span> Good <span class="mk watch">${ICON.watch}</span> Watch <span class="mk fix">${ICON.fix}</span> Fix <span class="mk none"></span> Not measured</div>
   ${rows.map((r) => `<section class="card prog-row">
     <div class="prog-head"><b>${esc(r.title)}</b><span class="small muted">${r.dir ? `${r.dir} · ` : ''}good in ${r.last5[0]} of last ${r.last5[1]}</span></div>
@@ -58,18 +59,31 @@ export const DRILLS = [
   { id: 'chair-butt', name: 'Backside to the chair', checks: ['hip-depth', 'spine-angle'], how: 'Set up with your backside just touching a chair or golf bag. Keep it in contact through the backswing and down to impact so your hips do not thrust toward the ball (early extension).', src: 'General coaching' },
   { id: 'head-wall', name: 'Head steady against a wall', checks: ['head-height', 'head-sway'], how: 'Without a club, set up with your head lightly touching a wall (or a shaft held by a friend) and turn to the top. Your head should stay in contact without pressing or lifting off.', src: 'General coaching' },
   { id: 'knee-flex', name: 'Hold the trail knee flex', checks: ['trail-knee'], how: 'Make backswings keeping the flex in your trail knee as you turn, feeling the trail hip turn back behind you rather than the leg straightening.', src: 'General coaching' },
+  { id: 'putt-one-two', name: 'One-two count', checks: ['putt-tempo'], how: 'Say "one" at the end of the backstroke and "two" at the ball. Hit five putts each from 5, 15 and 30 feet with the same count, changing only the length of the stroke.', src: 'General coaching' },
+  { id: 'putt-metronome', name: 'Metronome putting', checks: ['putt-tempo', 'putt-through'], how: 'Set a metronome app to about 75–80 bpm. Start back on one click, reach the end of the backstroke on the next and let the putter swing through to the one after.', src: 'General coaching' },
+  { id: 'putt-wall', name: 'Forehead on the wall', checks: ['putt-head', 'putt-peek'], how: 'Set up indoors with your forehead just touching a wall and make strokes along the skirting board. Keep the same light touch from start to finish.', src: 'General coaching' },
+  { id: 'putt-coin', name: 'See the coin', checks: ['putt-peek', 'putt-head'], how: 'Put a coin under the ball. Hit the putt and look at the coin before you lift your head. Inside six feet, listen for the ball to drop instead of watching it.', src: 'General coaching' },
+  { id: 'putt-knees', name: 'Headcover between the knees', checks: ['putt-body', 'putt-head'], how: 'Hold a headcover between your knees and hit ten putts without dropping it. The hips stay out of the stroke.', src: 'General coaching' },
+  { id: 'putt-seesaw', name: 'Shoulder see-saw', checks: ['putt-triangle', 'putt-head'], how: 'Hold a club across your chest under both armpits and rock your shoulders so it tips like a see-saw. Then putt with the same feel: a shoulder rock, not a shoulder turn, and no help from the hands.', src: 'General coaching' },
+  { id: 'putt-tees', name: 'Tee to tee', checks: ['putt-through', 'putt-tempo'], how: 'Put one tee a putter-length behind the ball and another the same distance ahead. Swing from tee to tee so the through-stroke always matches the backstroke.', src: 'General coaching' },
+  { id: 'putt-gate', name: 'Two-tee gate', checks: ['putt-triangle', 'putt-head', 'putt-hang'], how: 'Push two tees into the green just wider than the ball, a foot in front of it on a straight putt. Roll ten in a row through the gate: it tells you straight away whether the ball starts on line.', src: 'General coaching' },
+  { id: 'putt-hang-clap', name: 'Hang and clap', checks: ['putt-hang', 'putt-posture'], how: 'Get into your posture without a putter and let your arms go limp. Clap your hands together where they hang and take your grip there.', src: 'General coaching' },
+  { id: 'putt-ball-drop', name: 'Ball drop from the eyes', checks: ['putt-eyes', 'putt-posture'], how: 'In your putting stance, hold a ball at the bridge of your nose and let it drop. It should land on the ball on the ground or just inside it. Move your feet until it does.', src: 'General coaching' },
 ];
 
-export function drillsHTML(swings, focusId) {
+export const drillKind = (d) => (d.id.startsWith('putt-') ? 'putt' : 'full');
+
+export function drillsHTML(swings, focusId, kind = 'full') {
+  const noun = kind === 'putt' ? 'putts' : 'swings';
   const list = analyzed(swings).slice(0, 5);
   const T = titles(analyzed(swings));
   const recent = (id) => { const st = list.map((s) => statusIn(s, id)).filter(Boolean); return st.length ? st.filter((x) => x !== 'good').length / st.length : 0; };
   const need = (d) => Math.max(0, ...d.checks.map(recent));
-  const ordered = DRILLS.slice().sort((a, b) => (focusId ? (b.checks.includes(focusId) - a.checks.includes(focusId)) : 0) || need(b) - need(a));
+  const ordered = DRILLS.filter((d) => drillKind(d) === kind).sort((a, b) => (focusId ? (b.checks.includes(focusId) - a.checks.includes(focusId)) : 0) || need(b) - need(a));
   const card = (d) => `<section class="card drill-card ${focusId && d.checks.includes(focusId) ? 'hl' : ''}">
     <h3>${esc(d.name)} ${need(d) >= 0.4 ? '<span class="pill watch">For you</span>' : ''}</h3>
     <p>${esc(d.how)}</p>
     <p class="small muted">Helps: ${d.checks.map((c) => esc(T[c] || c.replace(/-/g, ' '))).join(', ')} · ${esc(d.src)}</p>
   </section>`;
-  return `<p class="muted small">${focusId ? `Drills for <b>${esc(T[focusId] || focusId)}</b> first, then the rest. ` : ''}Drills marked “For you” work on checks flagged in your recent swings.</p>${ordered.map(card).join('')}`;
+  return `<p class="muted small">${focusId ? `Drills for <b>${esc(T[focusId] || focusId)}</b> first, then the rest. ` : ''}Drills marked “For you” work on checks flagged in your recent ${noun}.</p>${ordered.map(card).join('')}`;
 }

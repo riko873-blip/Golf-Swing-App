@@ -785,7 +785,8 @@ const statusRank = { fix: 0, watch: 1, good: 2, info: 3, unknown: 4 };
 function order(f) { return statusRank[f.status] * 100 + f.priority; }
 
 // Combine findings from several angles of the same swing into one summary.
-export function summarize(angleResults) {
+export function summarize(angleResults, kind = 'full') {
+  const putt = kind === 'putt';
   const all = [];
   for (const a of angleResults) for (const f of a.findings || []) all.push({ ...f, view: a.view, angleId: a.id });
   all.sort((a, b) => order(a) - order(b));
@@ -800,11 +801,11 @@ export function summarize(angleResults) {
   const score = graded ? Math.round((100 * (goods.length + 0.5 * watches.length)) / graded) : null;
   let headline;
   if (!graded) headline = 'No analysis yet.';
-  else if (!fixes.length && !watches.length) headline = 'Solid backswing: nothing major to fix in these angles.';
+  else if (!fixes.length && !watches.length) headline = `Solid ${putt ? 'putt' : 'backswing'}: nothing major to fix in these angles.`;
   else headline = `Main focus: ${priorities[0].title.toLowerCase()}.`;
   const hints = [];
-  if (angleResults.length && !angleResults.some((a) => a.view === 'face-on')) hints.push('Add a face-on video of this swing to measure shoulder turn, hip turn and sway.');
-  if (angleResults.length && !angleResults.some((a) => a.view === 'dtl')) hints.push('Add a down-the-line video of this swing to check your posture and hip depth.');
+  if (angleResults.length && !angleResults.some((a) => a.view === 'face-on')) hints.push(putt ? 'Add a face-on video of this putt to measure your stroke: tempo, head, shoulders and follow-through.' : 'Add a face-on video of this swing to measure shoulder turn, hip turn and sway.');
+  if (angleResults.length && !angleResults.some((a) => a.view === 'dtl')) hints.push(putt ? 'Add a down-the-line video of this putt to check your posture, arm hang and eye line.' : 'Add a down-the-line video of this swing to check your posture and hip depth.');
   return { headline, priorities, strengths, score, hints, counts: { fix: fixes.length, watch: watches.length, good: goods.length } };
 }
 

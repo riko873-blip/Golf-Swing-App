@@ -4,6 +4,7 @@ import { db } from './db.js';
 import { VIEWS, STYLES } from './analysis.js';
 import { COLORS } from './render.js';
 import { OUTCOMES, explainOutcome } from './outcomes.js';
+import { isPutt } from './putting.js';
 
 const W = 1000, PAD = 44, MAX_PAGE = 7000;
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -79,10 +80,10 @@ export async function buildReport(sw) {
   const s = sw.summary || {};
   const date = new Date(sw.createdAt).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
   blocks.push(spacer(PAD - 10));
-  blocks.push(textBlock('⛳ Golf Swing Report', { size: 24, weight: 700, color: COLORS.good, gap: 6 }));
+  blocks.push(textBlock(isPutt(sw) ? '⛳ Putting Report' : '⛳ Golf Swing Report', { size: 24, weight: 700, color: COLORS.good, gap: 6 }));
   blocks.push(textBlock(sw.title, { size: 44, weight: 800, gap: 6 }));
-  blocks.push(textBlock([date, sw.club, `${sw.handed === 'left' ? 'Left' : 'Right'}-handed`, `coached for ${STYLES[sw.style || 'lift-shift']}`].filter(Boolean).join(' · '), { size: 22, color: MUTED, gap: 18 }));
-  if (sw.outcome) blocks.push(textBlock(`Shot result: ${OUTCOMES[sw.outcome]?.label || sw.outcome}`, { size: 26, weight: 700, color: OUTCOMES[sw.outcome]?.good ? COLORS.good : COLORS.fix, gap: 12 }));
+  blocks.push(textBlock([date, sw.club, `${sw.handed === 'left' ? 'Left' : 'Right'}-handed`, isPutt(sw) ? 'Putting' : `coached for ${STYLES[sw.style || 'lift-shift']}`].filter(Boolean).join(' · '), { size: 22, color: MUTED, gap: 18 }));
+  if (sw.outcome) blocks.push(textBlock(`${isPutt(sw) ? 'Putt' : 'Shot'} result: ${OUTCOMES[sw.outcome]?.label || sw.outcome}`, { size: 26, weight: 700, color: OUTCOMES[sw.outcome]?.good ? COLORS.good : COLORS.fix, gap: 12 }));
   if (sw.notes) blocks.push(textBlock(`Notes: ${sw.notes}`, { size: 24, color: MUTED, gap: 14 }));
   if (Number.isFinite(s.score)) blocks.push(textBlock(`Score ${s.score}/100 — ${s.headline}`, { size: 30, weight: 700, gap: 10 }));
   if (s.priorities?.length) {
@@ -96,9 +97,9 @@ export async function buildReport(sw) {
   const ex = explainOutcome(sw.outcome, findings);
   if (ex) {
     blocks.push(rule());
-    blocks.push(textBlock(`Why this ${ex.label.toLowerCase()}?`, { size: 32, weight: 800, gap: 8 }));
+    blocks.push(textBlock(isPutt(sw) ? 'Why this putt missed' : `Why this ${ex.label.toLowerCase()}?`, { size: 32, weight: 800, gap: 8 }));
     if (ex.causes.length) ex.causes.forEach((c) => blocks.push(textBlock(`• ${c.finding.title}: ${c.why}`, { size: 24, gap: 6 })));
-    else blocks.push(textBlock('Nothing in the backswing stands out, so the miss most likely came from the downswing, setup or grip.', { size: 24, gap: 6 }));
+    else blocks.push(textBlock(isPutt(sw) ? 'Nothing in the stroke stands out, so the miss most likely came from the read, the aim or the strike.' : 'Nothing in the backswing stands out, so the miss most likely came from the downswing, setup or grip.', { size: 24, gap: 6 }));
     blocks.push(textBlock(`Check: ${ex.fix}`, { size: 24, color: COLORS.accent, gap: 8 }));
   }
 
@@ -155,7 +156,7 @@ export async function buildReport(sw) {
 
 export async function shareReport(sw) {
   const files = await buildReport(sw);
-  const title = `Golf swing: ${sw.title}`;
+  const title = `${isPutt(sw) ? 'Putt' : 'Golf swing'}: ${sw.title}`;
   if (navigator.canShare?.({ files })) {
     try { await navigator.share({ files, title, text: sw.summary?.headline || title }); return 'shared'; } catch (e) { if (e.name === 'AbortError') return 'cancelled'; }
   }

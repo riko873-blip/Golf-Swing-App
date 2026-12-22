@@ -83,8 +83,8 @@ export function practice(swings, now = Date.now()) {
 
 // ---------- HTML
 
-function sparkline(points) {
-  if (points.length < 2) return '<p class="muted small">Analyze a few more swings to see your trend.</p>';
+function sparkline(points, noun) {
+  if (points.length < 2) return `<p class="muted small">Analyze a few more ${noun}s to see your trend.</p>`;
   const W = 320, H = 120, L = 28, R = 10, T = 10, B = 18;
   const x = (i) => L + (i * (W - L - R)) / (points.length - 1);
   const y = (v) => T + ((100 - v) * (H - T - B)) / 100;
@@ -92,7 +92,7 @@ function sparkline(points) {
   const grid = [0, 50, 100].map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 6}" y="${y(v) + 4}" class="axis" text-anchor="end">${v}</text>`).join('');
   const last = points[points.length - 1];
   const fmt = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  return `<svg class="spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="Score over your last ${points.length} swings, latest ${last.score}">
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="Score over your last ${points.length} ${noun}s, latest ${last.score}">
     ${grid}
     <path d="${path}" class="line"/>
     ${points.map((p, i) => `<g class="pt" data-tip="${esc(`${fmt(p.t)} · ${p.title}: ${p.score}`)}"><circle cx="${x(i)}" cy="${y(p.score)}" r="12" class="hit"/><circle cx="${x(i)}" cy="${y(p.score)}" r="4" class="dot"/></g>`).join('')}
@@ -102,7 +102,10 @@ function sparkline(points) {
   <details class="small"><summary class="muted">Table</summary><table class="mini">${points.slice().reverse().map((p) => `<tr><td>${fmt(p.t)}</td><td>${esc(p.title)}</td><td>${p.score}</td></tr>`).join('')}</table></details>`;
 }
 
-export function dashboardHTML(swings, goals) {
+export function dashboardHTML(swings, allGoals, kind = 'full') {
+  const putt = kind === 'putt', noun = putt ? 'putt' : 'swing', newHref = putt ? '#/new?kind=putt' : '#/new';
+  const goals = allGoals.filter((g) => g.id.startsWith('putt-') === putt);
+  const q = putt ? '?kind=putt' : '';
   if (!swings.length) return '';
   const fc = focus(swings);
   const tr = trend(swings);
@@ -113,10 +116,10 @@ export function dashboardHTML(swings, goals) {
   parts.push(`<section class="card focus">
     <div class="eyebrow">Today's focus</div>
     ${fc && !fc.none ? `<h2>${esc(fc.title)}</h2>
-      <p class="small muted">Flagged in ${fc.count} of your last ${fc.of} swing${fc.of === 1 ? '' : 's'}. Target: ${esc(fc.target)}.</p>
+      <p class="small muted">Flagged in ${fc.count} of your last ${fc.of} ${noun}${fc.of === 1 ? '' : 's'}. Target: ${esc(fc.target)}.</p>
       ${fc.drill ? `<div class="drill small"><b>Drill:</b> ${esc(fc.drill)}</div>` : ''}
-      <div class="row2"><a class="btn primary" href="#/new">${icon('record')} Record a swing</a>${goals.some((g) => g.id === fc.id) ? `<span class="btn ghost">${icon('target')} Goal set</span>` : `<button class="btn" data-goal="${esc(fc.id)}" data-title="${esc(fc.title)}">${icon('target')} Make it a goal</button>`}</div>`
-    : `<h2>Nothing flagged lately 👏</h2><p class="small muted">Your last ${fc?.of || 0} swings look solid. Keep recording to stay on track.</p><a class="btn primary block" href="#/new">${icon('record')} Record a swing</a>`}
+      <div class="row2"><a class="btn primary" href="${newHref}">${icon('record')} Record a ${noun}</a>${goals.some((g) => g.id === fc.id) ? `<span class="btn ghost">${icon('target')} Goal set</span>` : `<button class="btn" data-goal="${esc(fc.id)}" data-title="${esc(fc.title)}">${icon('target')} Make it a goal</button>`}</div>`
+    : `<h2>Nothing flagged lately 👏</h2><p class="small muted">Your last ${fc?.of || 0} ${noun}s look solid. Keep recording to stay on track.</p><a class="btn primary block" href="${newHref}">${icon('record')} Record a ${noun}</a>`}
   </section>`);
 
   if (goals.length) {
@@ -124,26 +127,26 @@ export function dashboardHTML(swings, goals) {
       const p = goalProgress(g, swings);
       const pct = Math.min(100, Math.round((100 * p.good) / g.n));
       return `<div class="goal"><div class="goal-head"><b>${esc(g.title)}</b> ${p.met ? '<span class="pill good">✓ Met</span>' : ''}<button class="link" data-ungoal="${esc(g.id)}" aria-label="Remove goal">Remove</button></div>
-        <div class="small muted">Good in ${g.n} of your last ${g.m} swings that measure it · now ${p.good} of ${p.of}</div>
+        <div class="small muted">Good in ${g.n} of your last ${g.m} ${noun}s that measure it · now ${p.good} of ${p.of}</div>
         <div class="bar-track" role="progressbar" aria-valuenow="${p.good}" aria-valuemax="${g.n}"><div class="bar-fill" style="width:${pct}%"></div></div></div>`;
     }).join('')}</section>`);
   }
 
   parts.push(`<div class="tiles home-tiles">
-    <div class="tile"><div class="eyebrow">Good shots</div><div class="hero">${sh.pct == null ? '–' : `${sh.pct}%`}</div>
-      <div class="small muted">${sh.n ? `${sh.good} of last ${sh.n} tagged` : 'Tag shot results to track'}</div>
+    <div class="tile"><div class="eyebrow">${putt ? 'Good putts' : 'Good shots'}</div><div class="hero">${sh.pct == null ? '–' : `${sh.pct}%`}</div>
+      <div class="small muted">${sh.n ? `${sh.good} of last ${sh.n} tagged` : `Tag ${putt ? 'putt' : 'shot'} results to track`}</div>
       ${sh.n ? `<div class="chips">${Object.entries(sh.counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="chip ${OUTCOMES[k]?.good ? 'good' : 'bad'}">${esc(OUTCOMES[k]?.label.replace(/ 👍$/, '') || k)} ${n}</span>`).join('')}</div>` : ''}</div>
     <div class="tile"><div class="eyebrow">Practice</div><div class="hero">${pr.streak}<span class="unit"> day${pr.streak === 1 ? '' : 's'}</span></div>
-      <div class="small muted">streak · ${pr.week} session${pr.week === 1 ? '' : 's'} (${pr.weekSwings} swings) this week</div></div>
+      <div class="small muted">streak · ${pr.week} session${pr.week === 1 ? '' : 's'} (${pr.weekSwings} ${noun}${pr.weekSwings === 1 ? '' : 's'}) this week</div></div>
   </div>`);
 
   parts.push(`<section class="card trend"><div class="eyebrow">Progress</div>
-    ${sparkline(tr.points)}
+    ${sparkline(tr.points, noun)}
     ${tr.improving.length || tr.slipping.length ? `<ul class="moves small">
-      ${tr.improving.map((m) => `<li>▲ <b>${esc(m.title)}</b> improving: good in ${m.newer[0]} of ${m.newer[1]} recent swings (was ${m.older[0]} of ${m.older[1]})</li>`).join('')}
-      ${tr.slipping.map((m) => `<li>▼ <b>${esc(m.title)}</b> slipping: good in ${m.newer[0]} of ${m.newer[1]} recent swings (was ${m.older[0]} of ${m.older[1]})</li>`).join('')}
+      ${tr.improving.map((m) => `<li>▲ <b>${esc(m.title)}</b> improving: good in ${m.newer[0]} of ${m.newer[1]} recent ${noun}s (was ${m.older[0]} of ${m.older[1]})</li>`).join('')}
+      ${tr.slipping.map((m) => `<li>▼ <b>${esc(m.title)}</b> slipping: good in ${m.newer[0]} of ${m.newer[1]} recent ${noun}s (was ${m.older[0]} of ${m.older[1]})</li>`).join('')}
     </ul>` : ''}
-    <div class="row-btns">${analyzed(swings).length >= 2 ? '<a class="btn small" href="#/compare">⇆ Compare</a>' : ''}<a class="btn small" href="#/progress">📈 Each check</a><a class="btn small" href="#/drills">🏋️ Drills</a><a class="btn small" href="#/practice">🎯 Practice mode</a></div>
+    <div class="row-btns">${analyzed(swings).length >= 2 ? '<a class="btn small" href="#/compare${q}">⇆ Compare</a>' : ''}<a class="btn small" href="#/progress${q}">📈 Each check</a><a class="btn small" href="#/drills${q}">🏋️ Drills</a>${putt ? '' : '<a class="btn small" href="#/practice">🎯 Practice mode</a>'}</div>
   </section>`);
   return parts.join('');
 }

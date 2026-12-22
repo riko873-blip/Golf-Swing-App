@@ -84,6 +84,7 @@ export function drawSkeleton(ctx, frame, map, scale, color = 'rgba(255,255,255,0
 }
 
 function drawOverlays(ctx, overlays, frame, refFrame, map, s, panelRect) {
+  const feet = (f) => ptOf(f, [L.L_ANK, L.R_ANK], map);
   for (const o of overlays) {
     const col = COLORS[o.color] || COLORS[o.status] || COLORS.accent;
     if (o.type === 'angle') {
@@ -101,11 +102,16 @@ function drawOverlays(ctx, overlays, frame, refFrame, map, s, panelRect) {
       const dx = b[0] - a[0], dy = b[1] - a[1];
       line(ctx, [a[0] - dx * 0.25, a[1] - dy * 0.25], [b[0] + dx * 0.25, b[1] + dy * 0.25], col, 5 * s);
       if (o.label) label(ctx, o.label, [b[0] + dx * 0.25, b[1] + dy * 0.25], col, 15 * s);
+    } else if (o.type === 'triangle') {
+      const [a, b] = o.pts.map((i) => map(frame.lm[i])), c = ptOf(frame, o.ptMid, map);
+      line(ctx, a, b, col, 5 * s); line(ctx, b, c, col, 5 * s); line(ctx, c, a, col, 5 * s);
     } else if (o.type === 'point') {
       dot(ctx, ptOf(frame, o.ptMid || o.pt, map), 8 * s, COLORS.accent);
     } else if (o.type === 'refV' || o.type === 'refH') {
       const src = o.from === 'address' && refFrame ? refFrame : frame;
-      const p = ptOf(src, o.ptMid || o.pt, map);
+      const p = ptOf(src, o.ptMid || o.pt, map).slice();
+      // measured from the feet, so a drifting hand-held camera doesn't shift the line
+      if (o.feet && src !== frame) { const a = feet(src), b = feet(frame); p[0] += b[0] - a[0]; p[1] += b[1] - a[1]; }
       if (o.type === 'refV') line(ctx, [p[0], panelRect.y], [p[0], panelRect.y + panelRect.h], COLORS.ref, 2.5 * s, [10 * s, 8 * s]);
       else line(ctx, [panelRect.x, p[1]], [panelRect.x + panelRect.w, p[1]], COLORS.ref, 2.5 * s, [10 * s, 8 * s]);
       if (o.label && src !== frame) label(ctx, o.label, [o.type === 'refV' ? p[0] : panelRect.x, o.type === 'refV' ? panelRect.y + 20 * s : p[1]], '#fff', 13 * s);
@@ -136,10 +142,13 @@ function caption(ctx, text, x, y, size) {
   ctx.restore();
 }
 
+const PUTT_CAPTIONS = { top: 'BACK', after: 'JUST AFTER' };
+
 // imgs: { address, mid, top } canvases (full frame). frames: { address, mid, top } pose frames.
-export function renderFinding(finding, imgs, frames, w, h, panelH = 720) {
-  const which = finding.frame === 'compare' ? ['address', 'top'] : [finding.frame in imgs && imgs[finding.frame] ? finding.frame : 'top'];
-  const box = cropBox(which.map((k) => frames[k]), w, h);
+export function renderFinding(finding, imgs, frames, w, h, { panelH = 720, putt = false } = {}) {
+  const pair = (finding.pair || ['address', 'top']).filter((k) => imgs[k]);
+  const which = finding.frame === 'compare' && pair.length ? pair : [imgs[finding.frame] ? finding.frame : imgs.top ? 'top' : 'address'];
+  const box = cropBox(which.map((k) => frames[k]), w, h, finding.wide ? 0.8 : undefined);
   const pw = Math.round((panelH * box.w) / box.h);
   const gap = which.length > 1 ? 8 : 0;
   const c = document.createElement('canvas');
@@ -159,13 +168,13 @@ export function renderFinding(finding, imgs, frames, w, h, panelH = 720) {
     drawSkeleton(ctx, frames[k], map, s);
     drawOverlays(ctx, finding.overlays || [], frames[k], frames.address, map, s, { x: dx, y: 0, w: pw, h: panelH });
     ctx.restore();
-    caption(ctx, { address: 'ADDRESS', top: 'TOP', delivery: 'DELIVERY', impact: 'IMPACT', finish: 'FINISH' }[k] || 'MID-BACKSWING', dx + 10 * s, 10 * s, 18 * s);
+    caption(ctx, (putt && PUTT_CAPTIONS[k]) || { address: 'ADDRESS', top: 'TOP', delivery: 'DELIVERY', impact: 'IMPACT', finish: 'FINISH' }[k] || 'MID-BACKSWING', dx + 10 * s, 10 * s, 18 * s);
   });
   return c;
 }
 
 // Overview strip: address, mid, top with skeletons.
-export function renderKeyFrames(imgs, frames, w, h, panelH = 600) {
+export function renderKeyFrames(imgs, frames, w, h, { panelH = 600, putt = false } = {}) {
   const keys = ['address', 'mid', 'top', 'impact', 'finish'].filter((k) => imgs[k] && frames[k] && frames[k].lm);
   if (!keys.length) return null;
   {
@@ -179,7 +188,7 @@ export function renderKeyFrames(imgs, frames, w, h, panelH = 600) {
       const img = imgs[k], sx = img.width / w, sy = img.height / h, dx = i * (pw + gap);
       panel(ctx, img, { x: box.x * sx, y: box.y * sy, w: box.w * sx, h: box.h * sy }, dx, 0, pw, panelH);
       drawSkeleton(ctx, frames[k], mapper(box, dx, 0, pw, panelH, w, h), s, COLORS.accent);
-      caption(ctx, { address: 'ADDRESS', top: 'TOP', impact: 'IMPACT', finish: 'FINISH' }[k] || 'HALFWAY BACK', dx + 10 * s, 10 * s, 18 * s);
+      caption(ctx, (putt && PUTT_CAPTIONS[k]) || { address: 'ADDRESS', top: 'TOP', impact: 'IMPACT', finish: 'FINISH' }[k] || 'HALFWAY BACK', dx + 10 * s, 10 * s, 18 * s);
     });
     return c;
   }

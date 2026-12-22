@@ -73,7 +73,7 @@ export function grab(video, maxSide = 640) {
 const round = (n) => Math.round(n * 10000) / 10000;
 
 // Sample the clip and return per-frame landmarks.
-export async function trackVideo(video, { onProgress, maxFrames = 300, fps = 30, start = 0, end } = {}) {
+export async function trackVideo(video, { onProgress, maxFrames = 300, fps = 30, start = 0, end, putt = false } = {}) {
   const lm = await getLandmarker();
   const stop = Math.min(end ?? video.duration, video.duration);
   const span = Math.max(0, stop - start);
@@ -96,12 +96,13 @@ export async function trackVideo(video, { onProgress, maxFrames = 300, fps = 30,
     raw.push({ t: round(video.currentTime), poses });
     onProgress && onProgress(Math.min(1, (t - start) / (span || 1)));
   }
-  return selectGolfer(raw);
+  return selectGolfer(raw, putt);
 }
 
 // When more than one person is visible (a friend, a caddie), follow each person
 // across frames and keep the one whose hands travel the most: the golfer.
-export function selectGolfer(raw) {
+// In a putt the hands barely move, so keep the biggest (closest) person instead.
+export function selectGolfer(raw, putt = false) {
   const hip = (p) => [(p.lm[23][0] + p.lm[24][0]) / 2, (p.lm[23][1] + p.lm[24][1]) / 2];
   const tracks = [];
   raw.forEach((fr, i) => {
@@ -123,7 +124,8 @@ export function selectGolfer(raw) {
   for (const tr of tracks) {
     const ys = tr.frames.filter(Boolean).map((p) => (p.lm[15][1] + p.lm[16][1]) / 2);
     if (ys.length < 3) continue;
-    const s = (Math.max(...ys) - Math.min(...ys)) * Math.sqrt(ys.length);
+    const size = tr.frames.filter(Boolean).map((p) => (p.lm[27][1] + p.lm[28][1]) / 2 - p.lm[0][1]).sort((a, b) => a - b)[ys.length >> 1];
+    const s = (putt ? size : Math.max(...ys) - Math.min(...ys)) * Math.sqrt(ys.length);
     if (s > score) { score = s; pick = tr; }
   }
   return raw.map((fr, i) => {

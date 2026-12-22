@@ -15,6 +15,7 @@ A mobile web app for analyzing your golf backswing from video.
 - **Downswing checks** from Craig Hanson & Dr. Rob Neal's "Why 95% of Amateurs Cast and Flip at Impact" (a key coaching reference): trail shoulder down and forward into impact, trail arm reconnecting and hands staying close to the legs.
 - **Each check over time** and a **drill library** (Mayson and Hanson/Neal drills linked to the checks they fix, with the ones for your recent faults first).
 - **Reference swings**: mark any swing (for example a pro clip you have) as a reference. It stays out of your stats, and each of your swings gets a one-tap side-by-side comparison with it. Reference clips live only in your own library, never in this repo.
+- **Putting**: switch the home page to *Putting* to film and analyze putts, with their own checks, drills, putt results (made, short, long, missed left or right), goals and stats, kept apart from your full swings.
 - **Swing library** stored on the device (IndexedDB), with backup export/import, and optional **sync through your own home server** so phone and computer share one library.
 - **Scores tab**: snap a photo of your paper scorecard and it is read hole by hole (par, score, putts; pick your row if several players are on the card). Check and fix every number next to the photo before saving. Stats: average and best rounds, putts, doubles, a trend line, and The Scoring Method percentages with what to practise next. Rounds can also be typed in by hand.
 - **Play tab**: track a round hole by hole on the course (score, putts, and The Scoring Method's two games: reach the scoring zone in regulation, then get down in 3), with Will Robins' Scoring Method rules and Chris Mayson's swing keys on the same page.
@@ -39,6 +40,22 @@ A mobile web app for analyzing your golf backswing from video.
 | Backswing tempo | any |
 
 Measurements are estimates from a single camera per angle. Rotation in particular is hard to read from 2D video, so turn angles are shown for reference only.
+
+### Putting checks
+
+| Check | View | Good |
+|---|---|---|
+| Tempo (backstroke : stroke to the ball) | face-on | 1.6–2.5 : 1 |
+| Head still to impact | face-on | under 1.3 in |
+| Head down just after impact | face-on | under 1.3 in |
+| Quiet lower body | face-on | under 1 in |
+| Shoulders and arms as one (triangle keeps its shape) | face-on | within 8° |
+| Through-stroke vs backstroke length | face-on | 0.85–2 times |
+| Posture (forward tilt) | down-the-line | 28–52° |
+| Arms hanging under the shoulders | down-the-line | −2.5 to 4 in |
+| Eye line over the ball (photo only, not scored) | down-the-line | judge by eye |
+
+The tempo target comes from [TrackMan](https://support.trackmangolf.com/hc/en-us/articles/39762233521691-Parameters-Tempo-Putting) (tour players 1.9–2.1) and [GolfWRX](https://www.golfwrx.com/158893/charting-the-putting-stroke-differences-in-different-handicap-golfers/) (about 650 ms back, 300 ms forward). The other limits are starting points set from general coaching and how steady the pose tracking is, not published standards. The putter and ball are not tracked: impact is when the hands return to where they started, and face angle, path and strike are not measured.
 
 ## Home server (Raspberry Pi + Tailscale)
 
@@ -74,6 +91,7 @@ Camera recording and installing need HTTPS (GitHub Pages provides it).
 ## Layout
 
 - `js/analysis.js` – phase detection and swing metrics (pure functions, no DOM)
+- `js/putting.js` – putting stroke detection and checks (pure functions; `node --test tests/putting.test.mjs`)
 - `js/pose.js` – runs MediaPipe over a video and picks the golfer if several people are in frame
 - `js/render.js` – draws annotated evidence images
 - `js/db.js` – IndexedDB storage and backup

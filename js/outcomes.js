@@ -1,6 +1,7 @@
 // Shot outcomes and how backswing faults lead to them. Used to explain a bad
 // shot from the faults found in that swing, and to spot patterns across swings.
 
+// The ones marked `putt` are for putts, the rest for full swings.
 export const OUTCOMES = {
   '': { label: 'Not recorded' },
   good: { label: 'Good shot 👍', good: true },
@@ -36,6 +37,24 @@ export const OUTCOMES = {
     label: 'Pop-up / skied', what: 'ball goes very high and short (often off the top of the driver)',
     fix: 'Shallow the swing out: tee the ball a little lower, keep your head behind it and sweep rather than chop down.',
   },
+  made: { label: 'Made it 👍', good: true, putt: true },
+  close: { label: 'Tap-in left 👍', good: true, putt: true },
+  'putt-left': {
+    label: 'Missed left', putt: true, what: 'ball finished left of the hole',
+    fix: 'Find out whether it was your line or your read: putt a straight four-footer through two tees just wider than the ball. If it hits the left tee, the face was pointing left at impact.',
+  },
+  'putt-right': {
+    label: 'Missed right', putt: true, what: 'ball finished right of the hole',
+    fix: 'Find out whether it was your line or your read: putt a straight four-footer through two tees just wider than the ball. If it hits the right tee, the face was pointing right at impact.',
+  },
+  'putt-short': {
+    label: 'Short', putt: true, what: 'ball stopped before the hole',
+    fix: 'Pick a target a foot past the hole and match the length of your stroke to it. Hit the middle of the putter face: off-centre putts come up short.',
+  },
+  'putt-long': {
+    label: 'Long', putt: true, what: 'ball ran well past the hole',
+    fix: 'Before the round, roll putts to the far fringe trying to stop each one just short of it. That sets your feel for the speed of the greens.',
+  },
 };
 
 // finding id -> outcomes it commonly contributes to, with the reason.
@@ -59,6 +78,18 @@ const LINKS = [
   { id: 'trail-arm', outcomes: ['slice', 'pull', 'thin', 'fat'], why: 'A trail elbow and hands working away from your body on the way down throw the club out over the top and release the angle early (cast and flip).' },
   { id: 'tempo', outcomes: ['slice', 'hook', 'fat', 'thin'], why: 'A rushed backswing does not give the body time to finish loading, so the arms take over.' },
 ];
+
+const PUTT_LINKS = [
+  { id: 'putt-head', outcomes: ['putt-left', 'putt-right'], why: 'A head that moves takes the shoulders and the putter path with it, so the ball starts off line.' },
+  { id: 'putt-peek', outcomes: ['putt-left', 'putt-right'], why: 'Looking up early turns your shoulders, and the face, before the ball has gone.' },
+  { id: 'putt-triangle', outcomes: ['putt-left', 'putt-right', 'putt-short', 'putt-long'], why: 'Active hands change both the face angle and the speed from one putt to the next.' },
+  { id: 'putt-body', outcomes: ['putt-left', 'putt-right', 'putt-short'], why: 'Sliding hips move the bottom of the stroke, so you miss the middle of the face.' },
+  { id: 'putt-tempo', outcomes: ['putt-short', 'putt-long'], why: 'When the rhythm changes, the same length of stroke rolls the ball a different distance.' },
+  { id: 'putt-through', outcomes: ['putt-short', 'putt-long', 'putt-left', 'putt-right'], why: 'Slowing down into the ball, or shoving at it, makes speed and face angle hard to control.' },
+  { id: 'putt-posture', outcomes: ['putt-left', 'putt-right'], why: 'Posture sets the shape of the stroke. Too upright and the putter swings around you.' },
+  { id: 'putt-hang', outcomes: ['putt-left', 'putt-right'], why: 'Reaching for the ball or crowding it makes your arms steer the putter.' },
+];
+LINKS.push(...PUTT_LINKS);
 
 const flagged = (f) => f.status === 'fix' || f.status === 'watch';
 
